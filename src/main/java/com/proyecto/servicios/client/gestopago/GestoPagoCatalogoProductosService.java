@@ -10,6 +10,7 @@ import com.proyecto.servicios.exception.pagos.ProductoNoDisponibleException;
 import com.proyecto.servicios.service.pagos.CatalogoProductosService;
 import com.proyecto.servicios.service.pagos.ProductoCatalogo;
 import com.proyecto.servicios.service.pagos.ReglaReferencia;
+import com.proyecto.servicios.service.pagos.ReglasReferencia;
 import com.proyecto.servicios.exception.GestoPagoIntegrationException;
 import feign.FeignException;
 import lombok.extern.slf4j.Slf4j;
@@ -214,8 +215,9 @@ public class GestoPagoCatalogoProductosService implements CatalogoProductosServi
         String servicio = nodo.valor("servicio", "nombreServicio", "proveedor", "marca").orElse(null);
         String descripcion = nodo.valor("descripcion", "description", "leyenda", "legend", "ayuda")
                 .orElseGet(() -> descripcionPorDefecto(servicio, nombre));
+        String categoria = categoria(nodo);
         return Optional.of(new ProductoCatalogo(idServicio, idProducto, nombre, precio, servicio, descripcion,
-                categoria(nodo), logo(nodo, idServicio), reglaReferencia(nodo)));
+                categoria, logo(nodo, idServicio), ReglasReferencia.para(servicio, categoria, reglaReferencia(nodo))));
     }
 
     private String categoria(RespuestaGestoPago nodo) {

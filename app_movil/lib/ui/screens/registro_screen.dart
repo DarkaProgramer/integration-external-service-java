@@ -3,17 +3,22 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/utils/correo_dominio.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/identidad_mx.dart';
 import '../../core/utils/validators.dart';
+import '../../data/catalogos_registro.dart';
 import '../../data/models/registro.dart';
+import '../../data/repositories/codigos_postales_repository.dart';
 import '../../data/repositories/ubicaciones_repository.dart';
 import '../../state/auth_controller.dart';
 import '../widgets/app_text_field.dart';
-import '../widgets/selector_con_otro.dart';
 import '../widgets/common.dart';
+import '../widgets/selector_con_otro.dart';
 import '../widgets/state_views.dart';
 
-/// Alta de usuario. Pide los mismos datos que el onboarding del backend.
+/// Alta de usuario por etapas: datos personales, contacto, domicilio, trabajo y contraseña.
+/// Pide los mismos datos que `RegistroRequestDto` del backend, con sus mismos límites.
 class RegistroScreen extends StatefulWidget {
   const RegistroScreen({super.key});
 
@@ -21,19 +26,56 @@ class RegistroScreen extends StatefulWidget {
   State<RegistroScreen> createState() => _RegistroScreenState();
 }
 
+class _Paso {
+  const _Paso(this.titulo, this.icono, this.campos);
+
+  final String titulo;
+  final IconData icono;
+
+  /// Campos del backend que se capturan en este paso (para regresar al paso si el API marca un error).
+  final Set<String> campos;
+}
+
 class _RegistroScreenState extends State<RegistroScreen> {
-  final _form = GlobalKey<FormState>();
+  static const _pasos = [
+    _Paso('Datos personales', Icons.person_outline, {
+      'nombre', 'segundoNombre', 'apellidoPaterno', 'apellidoMaterno', 'fechaNacimiento', 'curp', 'rfc', 'sexo',
+      'nacionalidad', 'estadoCivil',
+    }),
+    _Paso('Contacto', Icons.contact_mail_outlined, {'correo', 'telefonoMovil', 'telefonoAlternativo'}),
+    _Paso('Domicilio', Icons.home_outlined, {'domicilio'}),
+    _Paso('Trabajo', Icons.work_outline, {'ocupacion', 'empresa', 'ingresoMensual'}),
+    _Paso('Contraseña', Icons.lock_outline, {'password'}),
+  ];
+
+  final _forms = List.generate(_pasos.length, (_) => GlobalKey<FormState>());
   final _c = <String, TextEditingController>{};
+  int _paso = 0;
   DateTime? _fechaNacimiento;
   String? _sexo;
   String? _estadoCivil;
+  String? _entidad;
+  String? _rango;
   bool _enviando = false;
+  bool _revisandoCorreo = false;
   String? _error;
+  String? _errorCorreo;
+  String? _sugerenciaCorreo;
 
-  // Catálogo de ubicaciones (mismo que la web): países, y estados/municipios de México
+  // CURP y RFC se calculan solos mientras el usuario no los edite a mano
+  bool _curpManual = false;
+  bool _rfcManual = false;
+
   final _ubicaciones = UbicacionesRepository();
+  final _codigosPostales = CodigosPostalesRepository();
+  final _dominio = CorreoDominio();
   List<String> _paises = const [];
   List<EstadoMx>? _estadosMx;
+  List<String> _colonias = const [];
+  String? _avisoCp;
+  bool _buscandoCp = false;
+
+  TextEditingController c(String k) => _c.putIfAbsent(k, TextEditingController.new);
 
   bool get _esMexico => UbicacionesRepository.esMexico(c('pais').text);
   List<String> get _opcionesEstado =>
@@ -45,26 +87,6 @@ class _RegistroScreenState extends State<RegistroScreen> {
     }
     return const [];
   }
-
-  Future<void> _cargarUbicaciones() async {
-    try {
-      final p = await _ubicaciones.paises();
-      final e = await _ubicaciones.estadosDeMexico();
-      if (mounted) {
-        setState(() {
-          _paises = p;
-          _estadosMx = e;
-        });
-      }
-    } catch (_) {
-      // Sin catálogo se escriben a mano (los selectores muestran campos de texto)
-      if (mounted) setState(() => _estadosMx = const []);
-    }
-  }
-
-  static const _estadosCiviles = ['Soltero', 'Casado', 'Divorciado', 'Viudo', 'Unión libre'];
-
-  TextEditingController c(String k) => _c.putIfAbsent(k, TextEditingController.new);
 
   @override
   void initState() {
@@ -82,6 +104,50 @@ class _RegistroScreenState extends State<RegistroScreen> {
     super.dispose();
   }
 
+  Future<void> _cargarUbicaciones() async {
+    try {
+      final p = await _ubicaciones.paises();
+      final e = await _ubicaciones.estadosDeMexico();
+      if (mounted) {
+        setState(() {
+          _paises = p;
+          _estadosMx = e;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _estadosMx = const []);
+    }
+  }
+
+  // ───────────────────────── CURP y RFC ─────────────────────────
+
+  String get _nombres => '${c('nombre').text} ${c('segundoNombre').text}'.trim();
+
+  void _recalcularClaves() {
+    final f = _fechaNacimiento;
+    if (f == null || c('nombre').text.trim().length < 2 || c('apellidoPaterno').text.trim().length < 2) return;
+    if (!_rfcManual) {
+      final rfc = IdentidadMx.rfc(
+          nombres: _nombres,
+          apellidoPaterno: c('apellidoPaterno').text,
+          apellidoMaterno: c('apellidoMaterno').text,
+          fechaNacimiento: f);
+      if (rfc != null) c('rfc').text = rfc;
+    }
+    if (!_curpManual && _sexo != null && _entidad != null) {
+      final curp = IdentidadMx.curp(
+          nombres: _nombres,
+          apellidoPaterno: c('apellidoPaterno').text,
+          apellidoMaterno: c('apellidoMaterno').text,
+          fechaNacimiento: f,
+          sexo: _sexo!,
+          entidad: _entidad!);
+      if (curp != null) c('curp').text = curp;
+    }
+  }
+
+  void _datoPersonalCambio([_]) => setState(_recalcularClaves);
+
   Future<void> _elegirFecha() async {
     final hoy = DateTime.now();
     final f = await showDatePicker(
@@ -95,20 +161,115 @@ class _RegistroScreenState extends State<RegistroScreen> {
       setState(() {
         _fechaNacimiento = f;
         c('fecha').text = formatDate(f);
+        _recalcularClaves();
       });
     }
   }
 
-  Future<void> _registrar() async {
+  // ───────────────────────── Código postal ─────────────────────────
+
+  Future<void> _buscarCp(String cp) async {
+    if (cp.length != 5) {
+      if (_colonias.isNotEmpty || _avisoCp != null) {
+        setState(() {
+          _colonias = const [];
+          _avisoCp = null;
+        });
+      }
+      return;
+    }
+    if (!_esMexico) return;
+    setState(() => _buscandoCp = true);
+    InfoCodigoPostal? info;
+    try {
+      info = await _codigosPostales.buscar(cp);
+    } catch (_) {
+      info = null;
+    }
+    if (!mounted) return;
+    if (c('codigoPostal').text != cp) {
+      setState(() => _buscandoCp = false);
+      return;
+    }
+    setState(() {
+      _buscandoCp = false;
+      if (info == null) {
+        _colonias = const [];
+        _avisoCp = 'No encontramos ese código postal. Revisa el número o escribe tu domicilio a mano.';
+        return;
+      }
+      _avisoCp = null;
+      c('estado').text = info.estado;
+      c('municipio').text = info.municipio;
+      _colonias = info.colonias;
+      if (!_colonias.contains(c('colonia').text)) {
+        c('colonia').text = _colonias.length == 1 ? _colonias.first : '';
+      }
+    });
+  }
+
+  // ───────────────────────── Navegación entre pasos ─────────────────────────
+
+  Future<bool> _validarPaso(int i) async {
     FocusScope.of(context).unfocus();
-    if (!_form.currentState!.validate()) {
+    final ok = _forms[i].currentState?.validate() ?? false;
+    if (!ok) {
       setState(() => _error = 'Revisa los campos marcados en rojo.');
-      return;
+      return false;
     }
-    if (c('password').text != c('password2').text) {
-      setState(() => _error = 'Las contraseñas no coinciden.');
-      return;
+    if (i == 1) {
+      // El dominio del correo debe existir y recibir correo
+      setState(() {
+        _revisandoCorreo = true;
+        _errorCorreo = null;
+      });
+      final r = await _dominio.revisar(c('correo').text.trim());
+      if (!mounted) return false;
+      setState(() {
+        _revisandoCorreo = false;
+        _errorCorreo = r.valido ? null : r.mensaje;
+      });
+      if (!r.valido) {
+        _forms[1].currentState?.validate();
+        setState(() => _error = r.mensaje);
+        return false;
+      }
     }
+    setState(() => _error = null);
+    return true;
+  }
+
+  Future<void> _siguiente() async {
+    if (!await _validarPaso(_paso)) return;
+    if (_paso < _pasos.length - 1) {
+      setState(() => _paso++);
+    } else {
+      await _registrar();
+    }
+  }
+
+  void _anterior() {
+    if (_paso == 0) return;
+    setState(() {
+      _paso--;
+      _error = null;
+    });
+  }
+
+  /// Tocar un paso del encabezado: hacia atrás siempre; hacia adelante solo uno a la vez y validando.
+  Future<void> _irAPaso(int i) async {
+    if (i == _paso || _enviando) return;
+    if (i < _paso) {
+      setState(() {
+        _paso = i;
+        _error = null;
+      });
+    } else if (i == _paso + 1) {
+      await _siguiente();
+    }
+  }
+
+  Future<void> _registrar() async {
     setState(() {
       _enviando = true;
       _error = null;
@@ -137,25 +298,33 @@ class _RegistroScreenState extends State<RegistroScreen> {
       pais: c('pais').text,
       ocupacion: c('ocupacion').text,
       empresa: c('empresa').text,
-      ingresoMensual: double.parse(c('ingresoMensual').text.replaceAll(',', '')),
+      ingresoMensual: RangoIngreso.porId(_rango)!.valor,
       password: c('password').text,
     );
     try {
       await context.read<AuthController>().registrar(data);
       if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.fullMessage);
+      if (!mounted) return;
+      setState(() {
+        _error = e.fullMessage;
+        // Regresa al paso del primer campo que marcó el backend
+        for (final campo in e.details.keys) {
+          final raiz = campo.split('.').first;
+          final i = _pasos.indexWhere((p) => p.campos.contains(raiz));
+          if (i >= 0) {
+            _paso = i;
+            break;
+          }
+        }
+      });
     } finally {
       if (mounted) setState(() => _enviando = false);
     }
   }
 
-  Widget _titulo(String t) => Padding(
-        padding: const EdgeInsets.only(top: 12, bottom: 12),
-        child: Text(t, style: Theme.of(context).textTheme.titleMedium),
-      );
+  // ───────────────────────── Interfaz ─────────────────────────
 
-  /// Dos campos lado a lado en pantallas anchas, uno debajo del otro en teléfonos.
   Widget _par(Widget a, Widget b) => LayoutBuilder(
         builder: (context, box) => box.maxWidth >= 520
             ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -166,15 +335,446 @@ class _RegistroScreenState extends State<RegistroScreen> {
             : Column(children: [a, b]),
       );
 
+  Widget _dropdown<T>({
+    required String label,
+    required T? value,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?> onChanged,
+    String? helper,
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: DropdownButtonFormField<T>(
+          value: value,
+          isExpanded: true,
+          decoration: InputDecoration(labelText: label, helperText: helper, helperMaxLines: 2),
+          items: items,
+          onChanged: onChanged,
+          validator: (v) => v == null ? 'Elige una opción' : null,
+        ),
+      );
+
+  Widget _encabezado(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Paso ${_paso + 1} de ${_pasos.length}', style: theme.textTheme.labelLarge),
+        const SizedBox(height: 4),
+        Text(_pasos[_paso].titulo, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            for (var i = 0; i < _pasos.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(
+                child: Tooltip(
+                  message: _pasos[i].titulo,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _irAPaso(i),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        children: [
+                          Icon(i < _paso ? Icons.check_circle : _pasos[i].icono,
+                              color: i <= _paso ? theme.colorScheme.primary : theme.colorScheme.outline),
+                          const SizedBox(height: 4),
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 250),
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color:
+                                  i <= _paso ? theme.colorScheme.primary : theme.colorScheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+
+  Widget? _botonRecalcular(bool manual, VoidCallback reiniciar) => manual
+      ? IconButton(
+          tooltip: 'Calcular con mis datos',
+          icon: const Icon(Icons.auto_fix_high),
+          onPressed: () => setState(() {
+            reiniciar();
+            _recalcularClaves();
+          }),
+        )
+      : null;
+
+  Widget _pasoDatosPersonales() {
+    final mayus = [UpperCaseFormatter()];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _par(
+          AppTextField(
+              controller: c('nombre'),
+              label: 'Nombre *',
+              maxLength: 50,
+              textCapitalization: TextCapitalization.words,
+              onChanged: _datoPersonalCambio,
+              validator: (v) => Validators.name(v, campo: 'El nombre')),
+          AppTextField(
+              controller: c('segundoNombre'),
+              label: 'Segundo nombre (opcional)',
+              maxLength: 50,
+              textCapitalization: TextCapitalization.words,
+              onChanged: _datoPersonalCambio,
+              validator: (v) => Validators.name(v, optional: true)),
+        ),
+        _par(
+          AppTextField(
+              controller: c('apellidoPaterno'),
+              label: 'Apellido paterno *',
+              maxLength: 50,
+              textCapitalization: TextCapitalization.words,
+              onChanged: _datoPersonalCambio,
+              validator: (v) => Validators.name(v, campo: 'El apellido paterno')),
+          AppTextField(
+              controller: c('apellidoMaterno'),
+              label: 'Apellido materno *',
+              maxLength: 50,
+              textCapitalization: TextCapitalization.words,
+              onChanged: _datoPersonalCambio,
+              validator: (v) => Validators.name(v, campo: 'El apellido materno')),
+        ),
+        _par(
+          AppTextField(
+            controller: c('fecha'),
+            label: 'Fecha de nacimiento *',
+            prefixIcon: Icons.cake_outlined,
+            readOnly: true,
+            onTap: _elegirFecha,
+            validator: (_) => _fechaNacimiento == null ? 'Elige tu fecha de nacimiento' : null,
+          ),
+          _dropdown<String>(
+            label: 'Sexo *',
+            value: _sexo,
+            items: const [
+              DropdownMenuItem(value: 'F', child: Text('Femenino')),
+              DropdownMenuItem(value: 'M', child: Text('Masculino')),
+            ],
+            onChanged: (v) => setState(() {
+              _sexo = v;
+              _recalcularClaves();
+            }),
+          ),
+        ),
+        _par(
+          _dropdown<String>(
+            label: 'Lugar de nacimiento *',
+            helper: 'Se usa para calcular tu CURP',
+            value: _entidad,
+            items: [
+              for (final e in IdentidadMx.entidades.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+            ],
+            onChanged: (v) => setState(() {
+              _entidad = v;
+              _recalcularClaves();
+            }),
+          ),
+          SelectorConOtro(
+            controller: c('nacionalidad'),
+            label: 'Nacionalidad *',
+            opciones: CatalogosRegistro.nacionalidades,
+            hint: 'Escribe tu nacionalidad',
+            validator: (v) => Validators.texto(v, max: 50, campo: 'La nacionalidad'),
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        _dropdown<String>(
+          label: 'Estado civil *',
+          value: _estadoCivil,
+          items: CatalogosRegistro.estadosCiviles.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+          onChanged: (v) => setState(() => _estadoCivil = v),
+        ),
+        _par(
+          AppTextField(
+              controller: c('curp'),
+              label: 'CURP *',
+              maxLength: 18,
+              inputFormatters: mayus,
+              textCapitalization: TextCapitalization.characters,
+              helper: _curpManual
+                  ? 'Capturada a mano. Toca el botón para calcularla otra vez.'
+                  : 'Se calcula con tus datos. Compárala con tu CURP oficial: el penúltimo carácter lo asigna RENAPO.',
+              onChanged: (_) {
+                if (!_curpManual) setState(() => _curpManual = true);
+              },
+              suffix: _botonRecalcular(_curpManual, () => _curpManual = false),
+              validator: Validators.curp),
+          AppTextField(
+              controller: c('rfc'),
+              label: 'RFC *',
+              maxLength: 13,
+              inputFormatters: mayus,
+              textCapitalization: TextCapitalization.characters,
+              helper: _rfcManual
+                  ? 'Capturado a mano. Toca el botón para calcularlo otra vez.'
+                  : 'Se calcula con tus datos, incluida la homoclave del SAT.',
+              onChanged: (_) {
+                if (!_rfcManual) setState(() => _rfcManual = true);
+              },
+              suffix: _botonRecalcular(_rfcManual, () => _rfcManual = false),
+              validator: Validators.rfc),
+        ),
+      ],
+    );
+  }
+
+  Widget _cargandoSufijo() => const Padding(
+      padding: EdgeInsets.all(12),
+      child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)));
+
+  Widget _pasoContacto() {
+    final digitos = [FilteringTextInputFormatter.digitsOnly];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppTextField(
+            controller: c('correo'),
+            label: 'Correo electrónico *',
+            prefixIcon: Icons.mail_outline,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            maxLength: 100,
+            helper: 'Revisamos que el dominio exista y reciba correos',
+            suffix: _revisandoCorreo ? _cargandoSufijo() : null,
+            onChanged: (v) => setState(() {
+              _errorCorreo = null;
+              _sugerenciaCorreo = CorreoDominio.sugerir(v.trim());
+            }),
+            validator: (v) => Validators.email(v) ?? _errorCorreo),
+        if (_sugerenciaCorreo != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Transform.translate(
+              offset: const Offset(0, -8),
+              child: TextButton.icon(
+                icon: const Icon(Icons.spellcheck),
+                onPressed: () => setState(() {
+                  c('correo').text = _sugerenciaCorreo!;
+                  _sugerenciaCorreo = null;
+                }),
+                label: Text('¿Quisiste decir $_sugerenciaCorreo?'),
+              ),
+            ),
+          ),
+        _par(
+          AppTextField(
+              controller: c('telefonoMovil'),
+              label: 'Teléfono móvil *',
+              keyboardType: TextInputType.phone,
+              maxLength: 10,
+              inputFormatters: digitos,
+              validator: (v) => Validators.phone(v)),
+          AppTextField(
+              controller: c('telefonoAlternativo'),
+              label: 'Teléfono alternativo (opcional)',
+              keyboardType: TextInputType.phone,
+              maxLength: 10,
+              inputFormatters: digitos,
+              validator: (v) => Validators.phone(v, optional: true)),
+        ),
+      ],
+    );
+  }
+
+  Widget _pasoDomicilio() {
+    final digitos = [FilteringTextInputFormatter.digitsOnly];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SelectorConOtro(
+          controller: c('pais'),
+          label: 'País *',
+          opciones: _paises,
+          hint: 'Escribe el país',
+          validator: (v) => Validators.texto(v, max: 50, campo: 'El país'),
+          onChanged: (_) => setState(() {
+            c('estado').clear();
+            c('municipio').clear();
+            c('colonia').clear();
+            _colonias = const [];
+          }),
+        ),
+        AppTextField(
+          controller: c('codigoPostal'),
+          label: 'Código postal *',
+          keyboardType: TextInputType.number,
+          maxLength: 5,
+          inputFormatters: digitos,
+          helper: _esMexico ? 'Al escribirlo llenamos estado, municipio y colonias' : null,
+          suffix: _buscandoCp ? _cargandoSufijo() : null,
+          onChanged: _buscarCp,
+          validator: Validators.postalCode,
+        ),
+        if (_avisoCp != null) ...[
+          MessageBanner(kind: BannerKind.warning, message: _avisoCp!),
+          const SizedBox(height: 12),
+        ],
+        _par(
+          SelectorConOtro(
+            key: ValueKey('estado-$_esMexico-${_opcionesEstado.length}'),
+            controller: c('estado'),
+            label: 'Estado *',
+            opciones: _opcionesEstado,
+            cargando: _esMexico && _estadosMx == null,
+            hint: 'Escribe el estado o provincia',
+            validator: (v) => Validators.texto(v, max: 100, campo: 'El estado'),
+            onChanged: (_) => setState(() => c('municipio').clear()),
+          ),
+          SelectorConOtro(
+            key: ValueKey('municipio-${c('estado').text}-${_opcionesMunicipio.length}'),
+            controller: c('municipio'),
+            label: 'Municipio o alcaldía *',
+            opciones: _opcionesMunicipio,
+            cargando: _esMexico && _estadosMx == null,
+            enabled: !(_esMexico && c('estado').text.isEmpty && (_estadosMx?.isNotEmpty ?? false)),
+            hint: _esMexico && c('estado').text.isEmpty ? 'Primero elige el estado' : 'Escribe el municipio o ciudad',
+            validator: (v) => Validators.texto(v, max: 100, campo: 'El municipio'),
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        SelectorConOtro(
+          key: ValueKey('colonia-${_colonias.length}-${c('codigoPostal').text}'),
+          controller: c('colonia'),
+          label: 'Colonia *',
+          opciones: _colonias,
+          hint: _esMexico && _colonias.isEmpty ? 'Escribe el código postal para ver las colonias' : 'Escribe la colonia',
+          validator: (v) => Validators.texto(v, max: 100, campo: 'La colonia'),
+          onChanged: (_) => setState(() {}),
+        ),
+        AppTextField(
+            controller: c('calle'),
+            label: 'Calle *',
+            maxLength: 100,
+            textCapitalization: TextCapitalization.words,
+            validator: (v) => Validators.texto(v, max: 100, campo: 'La calle')),
+        _par(
+          AppTextField(
+              controller: c('numeroExterior'),
+              label: 'Número exterior *',
+              maxLength: 20,
+              validator: (v) => Validators.maxLength(v, 20, campo: 'El número exterior')),
+          AppTextField(
+              controller: c('numeroInterior'),
+              label: 'Número interior (opcional)',
+              maxLength: 20,
+              validator: (v) => Validators.maxLength(v, 20, optional: true)),
+        ),
+      ],
+    );
+  }
+
+  Widget _pasoTrabajo() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SelectorConOtro(
+          controller: c('ocupacion'),
+          label: 'Ocupación o profesión *',
+          opciones: CatalogosRegistro.ocupaciones,
+          hint: 'Escribe tu ocupación',
+          validator: (v) => Validators.texto(v, max: 60, campo: 'La ocupación'),
+          onChanged: (_) => setState(() {}),
+        ),
+        SelectorConOtro(
+          controller: c('empresa'),
+          label: 'Empresa *',
+          opciones: CatalogosRegistro.empresas,
+          hint: 'Escribe el nombre de la empresa',
+          validator: (v) => Validators.texto(v, max: 80, campo: 'La empresa'),
+          onChanged: (_) => setState(() {}),
+        ),
+        _dropdown<String>(
+          label: 'Ingreso mensual *',
+          helper: 'Elige el rango de tu ingreso mensual neto',
+          value: _rango,
+          items: [
+            for (final r in RangoIngreso.todos) DropdownMenuItem(value: r.id, child: Text(r.etiqueta)),
+          ],
+          onChanged: (v) => setState(() => _rango = v),
+        ),
+      ],
+    );
+  }
+
+  Widget _pasoContrasena() {
+    final rango = RangoIngreso.porId(_rango);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PasswordField(
+          controller: c('password'),
+          helper: 'De 8 a 72 caracteres, con al menos una letra y un número',
+          validator: Validators.newPassword,
+          textInputAction: TextInputAction.next,
+          autofillHints: const [AutofillHints.newPassword],
+        ),
+        PasswordField(
+          controller: c('password2'),
+          label: 'Confirmar contraseña',
+          validator: (v) => v != c('password').text ? 'Las contraseñas no coinciden' : null,
+          autofillHints: const [AutofillHints.newPassword],
+        ),
+        const SizedBox(height: 8),
+        SectionCard(
+          children: [
+            Text('Revisa tus datos', style: Theme.of(context).textTheme.titleSmall),
+            const Divider(),
+            InfoRow(
+                label: 'Nombre',
+                value: [_nombres, c('apellidoPaterno').text, c('apellidoMaterno').text].join(' ').trim()),
+            InfoRow(label: 'CURP', value: c('curp').text),
+            InfoRow(label: 'RFC', value: c('rfc').text),
+            InfoRow(label: 'Correo', value: c('correo').text),
+            InfoRow(label: 'Teléfono', value: c('telefonoMovil').text),
+            InfoRow(
+                label: 'Domicilio',
+                value: '${c('calle').text} ${c('numeroExterior').text}, ${c('colonia').text}, '
+                    'CP ${c('codigoPostal').text}, ${c('municipio').text}, ${c('estado').text}'),
+            InfoRow(label: 'Trabajo', value: '${c('ocupacion').text} · ${c('empresa').text}'),
+            if (rango != null) InfoRow(label: 'Ingreso mensual', value: rango.etiqueta),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _contenidoPaso() => switch (_paso) {
+        0 => _pasoDatosPersonales(),
+        1 => _pasoContacto(),
+        2 => _pasoDomicilio(),
+        3 => _pasoTrabajo(),
+        _ => _pasoContrasena(),
+      };
+
   @override
   Widget build(BuildContext context) {
-    final mayus = [UpperCaseFormatter()];
-    final digitos = [FilteringTextInputFormatter.digitsOnly];
-    return Scaffold(
-      appBar: AppBar(title: const Text('Crear cuenta')),
-      body: SafeArea(
-        child: Form(
-          key: _form,
+    final theme = Theme.of(context);
+    final ultimo = _paso == _pasos.length - 1;
+    return PopScope(
+      // "Atrás" regresa al paso anterior; en el primero sale del registro
+      canPop: _paso == 0,
+      onPopInvoked: (didPop) {
+        if (!didPop) _anterior();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Crear cuenta')),
+        body: SafeArea(
           child: ListView(
             children: [
               ResponsiveBody(
@@ -182,211 +782,28 @@ class _RegistroScreenState extends State<RegistroScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _titulo('Datos personales'),
-                    _par(
-                      AppTextField(
-                          controller: c('nombre'),
-                          label: 'Nombre *',
-                          textCapitalization: TextCapitalization.words,
-                          validator: (v) => Validators.name(v, campo: 'El nombre')),
-                      AppTextField(
-                          controller: c('segundoNombre'),
-                          label: 'Segundo nombre',
-                          textCapitalization: TextCapitalization.words,
-                          validator: (v) => Validators.name(v, optional: true)),
-                    ),
-                    _par(
-                      AppTextField(
-                          controller: c('apellidoPaterno'),
-                          label: 'Apellido paterno *',
-                          textCapitalization: TextCapitalization.words,
-                          validator: (v) => Validators.name(v, campo: 'El apellido paterno')),
-                      AppTextField(
-                          controller: c('apellidoMaterno'),
-                          label: 'Apellido materno *',
-                          textCapitalization: TextCapitalization.words,
-                          validator: (v) => Validators.name(v, campo: 'El apellido materno')),
-                    ),
-                    _par(
-                      AppTextField(
-                        controller: c('fecha'),
-                        label: 'Fecha de nacimiento *',
-                        prefixIcon: Icons.cake_outlined,
-                        readOnly: true,
-                        onTap: _elegirFecha,
-                        validator: (_) => _fechaNacimiento == null ? 'Elige tu fecha de nacimiento' : null,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: DropdownButtonFormField<String>(
-                          value: _sexo,
-                          decoration: const InputDecoration(labelText: 'Sexo *'),
-                          items: const [
-                            DropdownMenuItem(value: 'F', child: Text('Femenino')),
-                            DropdownMenuItem(value: 'M', child: Text('Masculino')),
-                          ],
-                          onChanged: (v) => setState(() => _sexo = v),
-                          validator: (v) => v == null ? 'Elige una opción' : null,
-                        ),
-                      ),
-                    ),
-                    _par(
-                      AppTextField(
-                          controller: c('curp'),
-                          label: 'CURP *',
-                          maxLength: 18,
-                          inputFormatters: mayus,
-                          textCapitalization: TextCapitalization.characters,
-                          validator: Validators.curp),
-                      AppTextField(
-                          controller: c('rfc'),
-                          label: 'RFC *',
-                          maxLength: 13,
-                          inputFormatters: mayus,
-                          textCapitalization: TextCapitalization.characters,
-                          validator: Validators.rfc),
-                    ),
-                    _par(
-                      AppTextField(
-                          controller: c('nacionalidad'),
-                          label: 'Nacionalidad *',
-                          validator: (v) => Validators.maxLength(v, 50, campo: 'La nacionalidad')),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: DropdownButtonFormField<String>(
-                          value: _estadoCivil,
-                          decoration: const InputDecoration(labelText: 'Estado civil *'),
-                          items: _estadosCiviles.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-                          onChanged: (v) => setState(() => _estadoCivil = v),
-                          validator: (v) => v == null ? 'Elige una opción' : null,
-                        ),
-                      ),
-                    ),
-                    _titulo('Contacto'),
-                    AppTextField(
-                        controller: c('correo'),
-                        label: 'Correo electrónico *',
-                        prefixIcon: Icons.mail_outline,
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
-                        maxLength: 100,
-                        validator: Validators.email),
-                    _par(
-                      AppTextField(
-                          controller: c('telefonoMovil'),
-                          label: 'Teléfono móvil *',
-                          keyboardType: TextInputType.phone,
-                          maxLength: 10,
-                          inputFormatters: digitos,
-                          validator: (v) => Validators.phone(v)),
-                      AppTextField(
-                          controller: c('telefonoAlternativo'),
-                          label: 'Teléfono alternativo',
-                          keyboardType: TextInputType.phone,
-                          maxLength: 10,
-                          inputFormatters: digitos,
-                          validator: (v) => Validators.phone(v, optional: true)),
-                    ),
-                    _titulo('Domicilio'),
-                    AppTextField(
-                        controller: c('calle'),
-                        label: 'Calle *',
-                        validator: (v) => Validators.maxLength(v, 100, campo: 'La calle')),
-                    _par(
-                      AppTextField(
-                          controller: c('numeroExterior'),
-                          label: 'Número exterior *',
-                          validator: (v) => Validators.maxLength(v, 20, campo: 'El número exterior')),
-                      AppTextField(
-                          controller: c('numeroInterior'),
-                          label: 'Número interior',
-                          validator: (v) => Validators.maxLength(v, 20, optional: true)),
-                    ),
-                    _par(
-                      AppTextField(
-                          controller: c('colonia'),
-                          label: 'Colonia *',
-                          validator: (v) => Validators.maxLength(v, 100, campo: 'La colonia')),
-                      AppTextField(
-                          controller: c('codigoPostal'),
-                          label: 'Código postal *',
-                          keyboardType: TextInputType.number,
-                          maxLength: 5,
-                          inputFormatters: digitos,
-                          validator: Validators.postalCode),
-                    ),
-                    // Al cambiar de país se limpian estado y municipio; al cambiar de estado, el municipio (igual que la web)
-                    SelectorConOtro(
-                      controller: c('pais'),
-                      label: 'País *',
-                      opciones: _paises,
-                      hint: 'Escribe el país',
-                      validator: (v) => Validators.maxLength(v, 50, campo: 'El país'),
-                      onChanged: (_) => setState(() {
-                        c('estado').clear();
-                        c('municipio').clear();
-                      }),
-                    ),
-                    _par(
-                      SelectorConOtro(
-                        key: ValueKey('estado-$_esMexico-${_opcionesEstado.length}'),
-                        controller: c('estado'),
-                        label: 'Estado *',
-                        opciones: _opcionesEstado,
-                        cargando: _esMexico && _estadosMx == null,
-                        hint: 'Escribe el estado o provincia',
-                        validator: (v) => Validators.maxLength(v, 100, campo: 'El estado'),
-                        onChanged: (_) => setState(() => c('municipio').clear()),
-                      ),
-                      SelectorConOtro(
-                        key: ValueKey('municipio-${c('estado').text}-${_opcionesMunicipio.length}'),
-                        controller: c('municipio'),
-                        label: 'Municipio o alcaldía *',
-                        opciones: _opcionesMunicipio,
-                        cargando: _esMexico && _estadosMx == null,
-                        enabled: !(_esMexico && c('estado').text.isEmpty && (_estadosMx?.isNotEmpty ?? false)),
-                        hint: _esMexico && c('estado').text.isEmpty ? 'Primero elige el estado' : 'Escribe el municipio o ciudad',
-                        validator: (v) => Validators.maxLength(v, 100, campo: 'El municipio'),
-                      ),
-                    ),
-                    _titulo('Información laboral'),
-                    _par(
-                      AppTextField(
-                          controller: c('ocupacion'),
-                          label: 'Ocupación *',
-                          validator: (v) => Validators.maxLength(v, 100, campo: 'La ocupación')),
-                      AppTextField(
-                          controller: c('empresa'),
-                          label: 'Empresa *',
-                          validator: (v) => Validators.maxLength(v, 100, campo: 'La empresa')),
-                    ),
-                    AppTextField(
-                      controller: c('ingresoMensual'),
-                      label: 'Ingreso mensual *',
-                      prefixIcon: Icons.attach_money,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      validator: Validators.positiveAmount,
-                    ),
-                    _titulo('Contraseña'),
-                    PasswordField(
-                      controller: c('password'),
-                      helper: 'De 8 a 72 caracteres, con al menos una letra y un número',
-                      validator: Validators.newPassword,
-                      textInputAction: TextInputAction.next,
-                      autofillHints: const [AutofillHints.newPassword],
-                    ),
-                    PasswordField(
-                      controller: c('password2'),
-                      label: 'Confirmar contraseña',
-                      validator: (v) => v != c('password').text ? 'Las contraseñas no coinciden' : null,
-                      autofillHints: const [AutofillHints.newPassword],
-                    ),
+                    _encabezado(theme),
+                    // Cada paso tiene su propio formulario; los datos se conservan en los controladores
+                    Form(key: _forms[_paso], child: _contenidoPaso()),
                     if (_error != null) ...[
                       const SizedBox(height: 4),
                       MessageBanner(message: _error!),
                     ],
                     const SizedBox(height: 16),
-                    LoadingButton(label: 'Crear cuenta', loading: _enviando, onPressed: _registrar),
+                    LoadingButton(
+                      label: ultimo ? 'Crear cuenta' : 'Siguiente',
+                      icon: ultimo ? Icons.check : Icons.arrow_forward,
+                      loading: _enviando || _revisandoCorreo,
+                      onPressed: _siguiente,
+                    ),
+                    if (_paso > 0) ...[
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: _enviando ? null : _anterior,
+                        icon: const Icon(Icons.arrow_back),
+                        label: const Text('Anterior'),
+                      ),
+                    ],
                     const SizedBox(height: 24),
                   ],
                 ),

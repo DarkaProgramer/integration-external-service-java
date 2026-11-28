@@ -1,5 +1,5 @@
 import Field from './Field';
-import { formatearNumero, formatearVencimiento, marca, soloDigitos } from '../utils/tarjeta';
+import { formatearNumero, formatearVencimiento, limpiarTitular, marca, MAXIMO_TITULAR, soloDigitos } from '../utils/tarjeta';
 
 export const TARJETA_VACIA = { numero: '', titular: '', vencimiento: '', cvv: '' };
 
@@ -39,7 +39,8 @@ export default function FormularioTarjeta({ tarjeta, errores = {}, onChange, aut
         onChange={(e) => onChange('numero', formatearNumero(e.target.value))} error={errores.numero}
         ayuda="Solo tarjetas de débito Visa o Mastercard" />
       <Field label="Nombre del titular" value={tarjeta.titular} autoComplete="cc-name" placeholder="Como aparece en la tarjeta"
-        onChange={(e) => onChange('titular', e.target.value.toUpperCase())} error={errores.titular} />
+        maxLength={MAXIMO_TITULAR} onChange={(e) => onChange('titular', limpiarTitular(e.target.value))} error={errores.titular}
+        ayuda="Solo letras, como aparece en la tarjeta" />
       <div className="rejilla-2">
         <Field label="Vencimiento" value={tarjeta.vencimiento} inputMode="numeric" autoComplete="cc-exp" placeholder="MM/AA" maxLength={5}
           onChange={(e) => onChange('vencimiento', formatearVencimiento(e.target.value))} error={errores.vencimiento} />

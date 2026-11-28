@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/utils/json.dart';
+import '../../core/utils/upc.dart';
 import '../models/pago.dart';
 import '../models/producto.dart';
 import '../models/validacion.dart';
@@ -40,11 +41,18 @@ class PagosRepository {
     String? cvv,
     Map<String, dynamic>? tarjetaNueva,
     bool guardarTarjeta = false,
+    String? upc,
+    DateTime? horaLocal,
   }) async {
     try {
       final r = await _api.post(
         '/api/pagos/servicios',
-        headers: {'Idempotency-Key': idempotencyKey},
+        headers: {
+          'Idempotency-Key': idempotencyKey,
+          // UPC de la operación y hora local del teléfono al enviar (también se guardan en el comprobante)
+          if (upc != null) 'X-UPC': upc,
+          if (horaLocal != null) 'X-Hora-Local': Upc.horaLocalIso(horaLocal),
+        },
         body: {
           'numeroCuenta': numeroCuenta,
           'idServicio': producto.idServicio,

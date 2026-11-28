@@ -44,10 +44,15 @@ class TarjetaUtils {
     return null;
   }
 
+  /// Mismo patrón que el backend (`TarjetaDto.PATRON_TITULAR`).
+  static final patronTitular = RegExp(r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?:[ .'-]{1,2}[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)*\.?$");
+  static const maximoTitular = 60;
+
   static String? validarTitular(String? v) {
     final t = (v ?? '').trim();
     if (t.length < 5) return 'Escribe el nombre como aparece en la tarjeta';
-    if (!RegExp(r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]+$").hasMatch(t)) return 'Solo letras';
+    if (t.length > maximoTitular) return 'Máximo $maximoTitular caracteres';
+    if (!patronTitular.hasMatch(t)) return 'Solo letras y espacios';
     return null;
   }
 
@@ -59,6 +64,7 @@ class TarjetaUtils {
     if (m == null || mes < 1 || mes > 12) return 'Usa el formato MM/AA';
     final anio = 2000 + int.parse(m.group(2)!);
     if (anio < ahora.year || (anio == ahora.year && mes < ahora.month)) return 'La tarjeta está vencida';
+    if (anio > ahora.year + 10) return 'La fecha de vencimiento no es válida';
     return null;
   }
 
@@ -102,5 +108,19 @@ class VencimientoFormatter extends TextInputFormatter {
     final r = d.length > 4 ? d.substring(0, 4) : d;
     final texto = r.length > 2 ? '${r.substring(0, 2)}/${r.substring(2)}' : r;
     return TextEditingValue(text: texto, selection: TextSelection.collapsed(offset: texto.length));
+  }
+}
+
+/// Nombre del titular mientras se escribe: solo letras y separadores, sin espacios dobles, en mayúsculas.
+class TitularFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    var t = newValue.text
+        .replaceAll(RegExp(r"[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]"), '')
+        .replaceAll(RegExp(r' {2,}'), ' ')
+        .replaceFirst(RegExp(r'^ +'), '')
+        .toUpperCase();
+    if (t.length > TarjetaUtils.maximoTitular) t = t.substring(0, TarjetaUtils.maximoTitular);
+    return TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
   }
 }

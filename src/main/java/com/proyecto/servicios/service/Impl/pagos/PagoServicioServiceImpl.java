@@ -15,6 +15,8 @@ import com.proyecto.servicios.model.pagos.PatronesPago;
 import com.proyecto.servicios.model.pagos.ResolucionManualRequestDto;
 import com.proyecto.servicios.repositorys.pagos.PagoServicioRepository;
 import com.proyecto.servicios.seguridad.ClienteAutenticado;
+import com.proyecto.servicios.service.notificaciones.DatosComprobante;
+import com.proyecto.servicios.service.notificaciones.EnvioComprobantes;
 import com.proyecto.servicios.service.pagos.CatalogoProductosService;
 import com.proyecto.servicios.service.pagos.PagoServicioService;
 import com.proyecto.servicios.service.pagos.AutorizacionTarjeta;
@@ -70,9 +72,11 @@ public class PagoServicioServiceImpl implements PagoServicioService {
     private final PagoServicioMapper mapper;
     private final ValidacionReferenciaService validacionReferenciaService;
     private final TarjetasService tarjetasService;
+    private final EnvioComprobantes envioComprobantes;
 
     @Override
-    public ResultadoPagoServicio pagar(ClienteAutenticado cliente, String idempotencyKey, PagoServicioRequestDto solicitud) {
+    public ResultadoPagoServicio pagar(ClienteAutenticado cliente, String idempotencyKey, PagoServicioRequestDto solicitud,
+                                       DatosComprobante datos) {
         exigirPermiso(cliente, ClienteAutenticado.PERMISO_PAGAR_SERVICIOS);
         if (idempotencyKey == null || !UUID.matcher(idempotencyKey).matches()) {
             throw new IdempotencyKeyInvalidaException();
@@ -122,7 +126,10 @@ public class PagoServicioServiceImpl implements PagoServicioService {
         PagoServicio actualizado = transacciones.aplicarResultado(pago.getId(), resultado);
 
         log.info("Pago finalizado: folio={} estatus={}", actualizado.getFolio(), actualizado.getEstatus());
-        return new ResultadoPagoServicio(mapper.toDto(actualizado), false);
+        PagoServicioResponseDto comprobante = mapper.toDto(actualizado);
+        // El resultado ya está guardado: el correo se manda en segundo plano y nunca afecta la respuesta
+        notificarComprobante(comprobante, actualizado, datos);
+        return new ResultadoPagoServicio(comprobante, false);
     }
 
     @Override
@@ -161,7 +168,20 @@ public class PagoServicioServiceImpl implements PagoServicioService {
         PagoServicio actualizado = transacciones.aplicarResultado(pago.getId(), resultado);
         log.warn("Pago resuelto manualmente: folio={} estatus={} operador={}", actualizado.getFolio(),
                 actualizado.getEstatus(), operador.clienteId());
-        return mapper.toDto(actualizado);
+        PagoServicioResponseDto comprobante = mapper.toDto(actualizado);
+        if (actualizado.getEstatus().esFinal()) {
+            notificarComprobante(comprobante, actualizado, DatosComprobante.NINGUNO);
+        }
+        return comprobante;
+    }
+
+    private void notificarComprobante(PagoServicioResponseDto comprobante, PagoServicio pago, DatosComprobante datos) {
+        try {
+            envioComprobantes.enviar(comprobante, pago.getClienteId(), pago.getCodigoProveedor(), datos);
+        } catch (RuntimeException e) {
+            log.warn("No se pudo programar el correo del comprobante: folio={} error={}", pago.getFolio(),
+                    e.getClass().getSimpleName());
+        }
     }
 
     private ResultadoPagoServicio repetir(PagoServicio pago, String huella) {

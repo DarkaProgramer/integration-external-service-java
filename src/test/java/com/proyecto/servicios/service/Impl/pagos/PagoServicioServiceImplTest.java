@@ -57,6 +57,7 @@ class PagoServicioServiceImplTest {
     @Mock private PagoServicioRepository pagoRepository;
     @Mock private com.proyecto.servicios.service.pagos.ValidacionReferenciaService validacionReferencia;
     @Mock private com.proyecto.servicios.service.pagos.TarjetasService tarjetas;
+    @Mock private com.proyecto.servicios.service.notificaciones.EnvioComprobantes envioComprobantes;
 
     private PagoServicioServiceImpl service;
     private String llave;
@@ -64,7 +65,7 @@ class PagoServicioServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new PagoServicioServiceImpl(catalogo, gateway, transacciones, pagoRepository, new PagoServicioMapper(), validacionReferencia, tarjetas);
+        service = new PagoServicioServiceImpl(catalogo, gateway, transacciones, pagoRepository, new PagoServicioMapper(), validacionReferencia, tarjetas, envioComprobantes);
         llave = UUID.randomUUID().toString();
         solicitud = new PagoServicioRequestDto();
         solicitud.setNumeroCuenta("1234567890");

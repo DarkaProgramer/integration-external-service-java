@@ -1,3 +1,7 @@
+import 'package:flutter/services.dart';
+
+import 'correo_dominio.dart';
+
 /// Validaciones de formularios. Son las mismas reglas que aplica el backend, para avisar antes de enviar.
 class Validators {
   Validators._();
@@ -18,6 +22,15 @@ class Validators {
   }
 
   static String? email(String? v) {
+    final r = required(v, 'El correo');
+    if (r != null) return r;
+    if (v!.trim().length > 100) return 'Máximo 100 caracteres';
+    if (!_correo.hasMatch(v.trim())) return 'Escribe un correo válido';
+    return CorreoDominio.revisarFormato(v.trim())?.mensaje;
+  }
+
+  /// Correo en el login: solo el formato (la revisión del dominio se hace al registrarse).
+  static String? emailFormato(String? v) {
     final r = required(v, 'El correo');
     if (r != null) return r;
     if (v!.trim().length > 100) return 'Máximo 100 caracteres';
@@ -76,6 +89,22 @@ class Validators {
     return v!.trim().length > max ? 'Máximo $max caracteres' : null;
   }
 
+  static final _textoLibre = RegExp(r"^[A-Za-z0-9áéíóúÁÉÍÓÚüÜñÑ .,#/()'&-]+$");
+
+  /// Campo de texto libre: mínimo [min] caracteres (3 por defecto), máximo [max], y sin símbolos raros.
+  static String? texto(String? v,
+      {required int max, int min = 3, bool optional = false, String campo = 'Este campo'}) {
+    if (optional && (v == null || v.trim().isEmpty)) return null;
+    final r = required(v, campo);
+    if (r != null) return r;
+    final t = v!.trim();
+    if (t.length < min) return 'Mínimo $min caracteres';
+    if (t.length > max) return 'Máximo $max caracteres';
+    if (!_textoLibre.hasMatch(t)) return 'Solo letras, números, espacios y . , # - /';
+    if (!RegExp(r'[A-Za-záéíóúÁÉÍÓÚñÑ]').hasMatch(t)) return 'Debe incluir letras';
+    return null;
+  }
+
   static String? positiveAmount(String? v) {
     final r = required(v, 'El monto');
     if (r != null) return r;
@@ -87,18 +116,52 @@ class Validators {
     return null;
   }
 
-  /// Referencia según las reglas del producto (longitud y si son solo dígitos) y el formato general del API.
-  static String? reference(String? v, {required int min, required int max, required bool onlyDigits}) {
-    final r = required(v, 'La referencia');
-    if (r != null) return r;
-    final t = v!.trim();
-    if (onlyDigits && !_digitos.hasMatch(t)) return 'La referencia solo admite números';
-    if (!_alfanumerico.hasMatch(t)) return 'Solo letras y números, sin espacios ni símbolos';
+  /// Referencia según las reglas del producto. Son las mismas del backend (`ReglaReferencia`):
+  /// longitud (o longitudes exactas), solo dígitos y, para teléfonos, que no empiece con 0 ni 1.
+  static String? reference(String? v,
+      {required int min,
+      required int max,
+      required bool onlyDigits,
+      String? tipo,
+      String? etiqueta,
+      List<int> longitudes = const []}) {
+    final sujeto = (etiqueta == null || etiqueta.isEmpty) ? 'La referencia' : etiqueta;
+    if (v == null || v.trim().isEmpty) return '$sujeto es obligatoria';
+    final t = v.trim();
+    if (t.length > 40) return '$sujeto no puede exceder 40 caracteres';
+    if (onlyDigits && !_digitos.hasMatch(t)) return '$sujeto solo admite números (sin letras, espacios ni guiones)';
+    if (!_alfanumerico.hasMatch(t)) return '$sujeto solo admite letras y dígitos, sin espacios ni símbolos';
+    final unidad = onlyDigits ? 'dígitos' : 'caracteres';
     final lo = min > 0 ? min : 4;
     final hi = max > 0 ? max : 40;
-    if (t.length < lo || t.length > hi) {
-      return lo == hi ? 'La referencia debe tener $lo caracteres' : 'Debe tener entre $lo y $hi caracteres';
+    if (longitudes.isNotEmpty) {
+      if (!longitudes.contains(t.length)) return '$sujeto debe tener ${longitudes.join(' o ')} $unidad';
+    } else if (t.length < lo || t.length > hi) {
+      return lo == hi ? '$sujeto debe tener exactamente $lo $unidad' : '$sujeto debe tener entre $lo y $hi $unidad';
+    }
+    if ((tipo == 'CELULAR' || tipo == 'TELEFONO') && RegExp(r'^[01]').hasMatch(t)) {
+      return '$sujeto no es válido: en México los números a 10 dígitos no empiezan con 0 ni con 1';
+    }
+    if (tipo != null && tipo != 'ALFANUMERICO' && RegExp(r'^(\d)\1+$').hasMatch(t)) {
+      return '$sujeto no es válido: no puede ser el mismo dígito repetido';
     }
     return null;
+  }
+}
+
+/// Monto mientras se escribe: solo dígitos y un punto con máximo 2 decimales.
+class MontoFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final limpio = newValue.text.replaceAll(',', '.').replaceAll(RegExp(r'[^0-9.]'), '');
+    final partes = limpio.split('.');
+    var enteros = partes.first.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    if (enteros.length > 7) enteros = enteros.substring(0, 7);
+    var texto = enteros;
+    if (partes.length > 1) {
+      final dec = partes.sublist(1).join();
+      texto = '${enteros.isEmpty ? '0' : enteros}.${dec.length > 2 ? dec.substring(0, 2) : dec}';
+    }
+    return TextEditingValue(text: texto, selection: TextSelection.collapsed(offset: texto.length));
   }
 }

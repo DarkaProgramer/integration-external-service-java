@@ -48,7 +48,6 @@ const PASOS = [
     esquema: {
       ocupacion: [r.requerido(), r.max(100)],
       empresa: [r.requerido(), r.max(100)],
-      ingresoMensual: [r.requerido('El ingreso es obligatorio'), r.positivo()],
       correo: [r.requerido('El correo es obligatorio'), r.patron(PATRONES.correo, 'Correo inválido'), r.max(100)],
       password: [r.requerido('La contraseña es obligatoria'), r.patron(PATRONES.password, '8 a 72 caracteres, con al menos una letra y un número')],
       confirmar: [r.requerido('Confirma tu contraseña'), (v, todo) => (v !== todo.password ? 'Las contraseñas no coinciden' : null)],
@@ -60,7 +59,7 @@ const INICIAL = {
   nombre: '', segundoNombre: '', apellidoPaterno: '', apellidoMaterno: '', fechaNacimiento: '', sexo: '', curp: '', rfc: '',
   nacionalidad: 'Mexicana', estadoCivil: '', telefonoMovil: '', telefonoAlternativo: '', calle: '', numeroExterior: '',
   numeroInterior: '', colonia: '', municipio: '', estado: '', codigoPostal: '', pais: 'México', ocupacion: '', empresa: '',
-  ingresoMensual: '', correo: '', password: '', confirmar: '',
+  correo: '', password: '', confirmar: '',
 };
 
 const MAYUSCULAS = new Set(['curp', 'rfc']);
@@ -75,7 +74,7 @@ function armarSolicitud(v) {
     apellidoMaterno: limpio(v.apellidoMaterno), fechaNacimiento: v.fechaNacimiento, curp: limpio(v.curp), rfc: limpio(v.rfc),
     sexo: v.sexo, nacionalidad: limpio(v.nacionalidad), estadoCivil: v.estadoCivil, correo: limpio(v.correo),
     telefonoMovil: limpio(v.telefonoMovil), telefonoAlternativo: opcional(v.telefonoAlternativo), domicilio,
-    ocupacion: limpio(v.ocupacion), empresa: limpio(v.empresa), ingresoMensual: Number(v.ingresoMensual), password: v.password,
+    ocupacion: limpio(v.ocupacion), empresa: limpio(v.empresa), password: v.password,
   };
 }
 
@@ -202,8 +201,7 @@ export default function RegisterPage() {
           <div className="rejilla-2">
             {campo('ocupacion', 'Ocupación')}
             {campo('empresa', 'Empresa')}
-            {campo('ingresoMensual', 'Ingreso mensual (MXN)', { type: 'number', min: '0.01', step: '0.01', inputMode: 'decimal' })}
-            {campo('correo', 'Correo electrónico', { type: 'email', autoComplete: 'email' })}
+            {campo('correo', 'Correo electrónico', { type: 'email', autoComplete: 'email', className: 'col-completa' })}
             {campo('password', 'Contraseña', { type: 'password', autoComplete: 'new-password', ayuda: '8 a 72 caracteres, con letras y números' })}
             {campo('confirmar', 'Confirmar contraseña', { type: 'password', autoComplete: 'new-password' })}
           </div>

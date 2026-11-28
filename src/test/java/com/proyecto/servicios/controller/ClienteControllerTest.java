@@ -11,6 +11,10 @@ import com.proyecto.servicios.exception.GlobalExceptionHandler;
 import com.proyecto.servicios.exception.ReglaNegocioException;
 import com.proyecto.servicios.exception.ValidadorCampos;
 import com.proyecto.servicios.model.onboarding.*;
+import com.proyecto.servicios.exception.pagos.PagoServicioExceptionHandler;
+import com.proyecto.servicios.seguridad.ClienteActualArgumentResolver;
+import com.proyecto.servicios.seguridad.ClienteAutenticado;
+import com.proyecto.servicios.seguridad.TokenClienteService;
 import com.proyecto.servicios.service.ClienteService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -63,10 +67,57 @@ class ClienteControllerTest {
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
 
-        mockMvc = MockMvcBuilders.standaloneSetup(clienteController)
-                .setControllerAdvice(new ValidadorCampos(), new GlobalExceptionHandler())
-                .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
-                .build();
+        mockMvc = construir(true);
+    }
+
+    // Token firmado con el secreto de pruebas; el de administrador trae el permiso clientes:administrar
+    private static final TokenClienteService TOKENS = new TokenClienteService(
+            "secreto-de-pruebas-de-al-menos-32-bytes!!", "hasani-pagos", java.time.Clock.systemUTC());
+
+    private static String bearer(String... permisos) {
+        return "Bearer " + TOKENS.emitir(1L, List.of(permisos), java.time.Duration.ofMinutes(5));
+    }
+
+    private MockMvc construir(boolean conTokenAdmin) {
+        var builder = MockMvcBuilders.standaloneSetup(clienteController)
+                .setControllerAdvice(new PagoServicioExceptionHandler(), new ValidadorCampos(), new GlobalExceptionHandler())
+                .setCustomArgumentResolvers(new ClienteActualArgumentResolver(TOKENS, cliente -> { }))
+                .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper));
+        if (conTokenAdmin) {
+            builder.defaultRequest(get(URL).header("Authorization", bearer(ClienteAutenticado.PERMISO_ADMINISTRAR_CLIENTES)));
+        }
+        return builder.build();
+    }
+
+    @Nested
+    @DisplayName("Seguridad: solo administradores")
+    class Seguridad {
+
+        @Test
+        @DisplayName("Sin token → 401 y no se consulta nada")
+        void sinToken_401() throws Exception {
+            construir(false).perform(post(URL + "/buscar").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isUnauthorized());
+            verifyNoInteractions(clienteService);
+        }
+
+        @Test
+        @DisplayName("Token falso → 401")
+        void tokenFalso_401() throws Exception {
+            construir(false).perform(delete(URL).header("Authorization", "Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.")
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"identificadorFiscal\":\"" + CURP + "\"}"))
+                    .andExpect(status().isUnauthorized());
+            verifyNoInteractions(clienteService);
+        }
+
+        @Test
+        @DisplayName("Token de usuario normal (sin permiso de administrador) → 403")
+        void usuarioNormal_403() throws Exception {
+            construir(false).perform(post(URL + "/buscar").header("Authorization", bearer(ClienteAutenticado.PERMISO_PAGAR_SERVICIOS))
+                            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isForbidden());
+            verifyNoInteractions(clienteService);
+        }
     }
 
     // ─────────────────────────────────────────────

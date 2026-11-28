@@ -43,3 +43,10 @@ bin/
 .DS_Store
 ### Secretos ###
 .env
+
+# Paquetes y parches de traspaso entre equipos (no son código)
+*.tgz
+*.bundle
+*.patch
+hs_err_pid*.log
+replay_pid*.log

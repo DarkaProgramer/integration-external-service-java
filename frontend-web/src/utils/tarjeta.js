@@ -3,6 +3,18 @@
 
 export const soloDigitos = (v) => (v || '').replace(/\D/g, '');
 
+/** Mismo patrón que TarjetaDto.PATRON_TITULAR: letras, espacios simples, punto, apóstrofo y guion. */
+export const PATRON_TITULAR = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?:[ .'-]{1,2}[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)*\.?$/;
+export const MAXIMO_TITULAR = 60;
+
+/** Mientras se escribe: solo letras y separadores, sin espacios dobles, en mayúsculas y hasta 60 caracteres. */
+export const limpiarTitular = (v) => (v || '')
+  .replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]/g, '')
+  .replace(/ {2,}/g, ' ')
+  .replace(/^ +/, '')
+  .toUpperCase()
+  .slice(0, MAXIMO_TITULAR);
+
 /** "4000123456759010" → "4000 1234 5675 9010" */
 export const formatearNumero = (v) => soloDigitos(v).slice(0, 16).replace(/(\d{4})(?=\d)/g, '$1 ');
 
@@ -50,13 +62,15 @@ export function validarTarjeta({ numero, titular, vencimiento, cvv }, hoy = new 
 
   const t = (titular || '').trim();
   if (t.length < 5) errores.titular = 'Escribe el nombre como aparece en la tarjeta';
-  else if (!/^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]+$/.test(t)) errores.titular = 'Solo letras';
+  else if (t.length > MAXIMO_TITULAR) errores.titular = `Máximo ${MAXIMO_TITULAR} caracteres`;
+  else if (!PATRON_TITULAR.test(t)) errores.titular = 'Solo letras y espacios';
 
   const [mm, aa] = (vencimiento || '').split('/');
   const mes = Number(mm);
   const anio = 2000 + Number(aa);
   if (!/^\d{2}\/\d{2}$/.test(vencimiento || '') || mes < 1 || mes > 12) errores.vencimiento = 'Usa el formato MM/AA';
   else if (anio < hoy.getFullYear() || (anio === hoy.getFullYear() && mes < hoy.getMonth() + 1)) errores.vencimiento = 'La tarjeta está vencida';
+  else if (anio > hoy.getFullYear() + 10) errores.vencimiento = 'La fecha de vencimiento no es válida';
 
   if (!/^\d{3}$/.test(cvv || '')) errores.cvv = '3 dígitos al reverso';
   return errores;

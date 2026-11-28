@@ -64,11 +64,15 @@ Reglas:
   "nombre": "Telcel $100", "servicio": "Telcel", "descripcion": "Telcel - Telcel $100",
   "categoria": "Recargas", "logoUrl": "https://...", // puede faltar: mostrar iniciales
   "precio": 100.00, "montoVariable": false,          // si montoVariable: usar montoMinimo/montoMaximo
-  "referencia": { "longitudMinima": 10, "longitudMaxima": 10, "soloDigitos": true }
+  "referencia": { "longitudMinima": 10, "longitudMaxima": 10, "soloDigitos": true,
+                  "tipo": "CELULAR", "etiqueta": "El número celular", "ejemplo": "5512345678" }
 }
 ```
 
-Usar `referencia` para validar el formato en el formulario antes de llamar al API.
+Usar `referencia` para validar el formato en el formulario antes de llamar al API: filtrar mientras se escribe
+(solo dígitos si `soloDigitos`), `maxLength = longitudMaxima`, placeholder con `ejemplo`. `tipo` es `CELULAR`,
+`TELEFONO`, `NUMERICO` o `ALFANUMERICO`; si viene `longitudesPermitidas` (CFE: `[12, 30]`) solo valen esas
+longitudes. Reglas completas en `docs/PASOS_SEGURIDAD_VALIDACIONES.md`.
 
 ## 3. Validar referencia (obligatorio antes de pagar)
 
@@ -131,3 +135,20 @@ número de 8 dígitos), `fechaOperacion`. Con tarjeta también `tarjeta` y `auto
 | `GESTOPAGO_REFERENCIA_PATH` | Ruta del servicio de consulta de referencias de Gestopago. Sin ella, validar responde 503. |
 | `GESTOPAGO_LOGO_URL` | Opcional: plantilla de logos, p. ej. `https://cdn/logos/{idServicio}.png`. |
 | `APP_CORS_ORIGINS` | URL(s) del frontend web, separadas por coma. |
+| `BREVO_API_KEY` | Llave de la API de Brevo (SMTP & API → API Keys) para mandar el comprobante por correo. **Secreta.** Sin ella el correo queda deshabilitado. |
+| `CORREO_REMITENTE` | Correo remitente **verificado** en Brevo (Senders, Domains & Dedicated IPs → Senders). Sin él el correo queda deshabilitado. |
+| `CORREO_REMITENTE_NOMBRE` | Opcional: nombre del remitente (predeterminado `Hasani Pagos`). |
+
+## 6. Comprobante por correo (automático)
+
+Al terminar un pago (EXITOSO, RECHAZADO o PENDIENTE) el servidor manda el comprobante al **correo registrado** del
+usuario, en segundo plano: nunca cambia ni retrasa la respuesta del pago, y si el correo falla solo se registra en el
+log (folio y tipo de error). Cuando un pago pendiente se resuelve por conciliación (o un operador lo resuelve), se manda
+otro correo con el resultado final. Las repeticiones con la misma `Idempotency-Key` no vuelven a mandar correo.
+
+Encabezados opcionales en `POST /api/pagos/servicios` (los manda la app móvil; solo se usan en el correo y no se guardan):
+
+| Encabezado | Formato | Si no es válido |
+|---|---|---|
+| `X-UPC` | 12 dígitos | Se ignora |
+| `X-Hora-Local` | ISO-8601 con zona, p. ej. `2026-11-27T18:30:00-06:00` | Se ignora |

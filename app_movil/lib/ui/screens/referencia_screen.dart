@@ -169,14 +169,20 @@ class _ReferenciaScreenState extends State<ReferenciaScreen> {
                     key: _form,
                     child: AppTextField(
                       controller: _referencia,
-                      label: 'Referencia',
-                      hint: p.refSoloDigitos ? 'Ej. número de teléfono o de servicio' : null,
+                      label: p.referenciaEtiqueta,
+                      hint: p.refEjemplo != null
+                          ? 'Ej. ${p.refEjemplo}'
+                          : (p.refSoloDigitos ? 'Ej. número de teléfono o de servicio' : null),
                       helper: p.referenciaHint,
                       prefixIcon: Icons.tag,
                       keyboardType: p.refSoloDigitos ? TextInputType.number : TextInputType.text,
                       inputFormatters: [
-                        if (p.refSoloDigitos) FilteringTextInputFormatter.digitsOnly,
-                        FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                        // Bloquea mientras se escribe lo que la referencia no admite (letras, espacios, símbolos)
+                        if (p.refSoloDigitos)
+                          FilteringTextInputFormatter.digitsOnly
+                        else
+                          FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                        LengthLimitingTextInputFormatter(p.refLongitudMaxima > 0 ? p.refLongitudMaxima : 40),
                       ],
                       maxLength: p.refLongitudMaxima > 0 ? p.refLongitudMaxima : 40,
                       textInputAction: TextInputAction.done,
@@ -187,6 +193,9 @@ class _ReferenciaScreenState extends State<ReferenciaScreen> {
                         min: p.refLongitudMinima,
                         max: p.refLongitudMaxima,
                         onlyDigits: p.refSoloDigitos,
+                        tipo: p.refTipo,
+                        etiqueta: p.refEtiqueta,
+                        longitudes: p.refLongitudes,
                       ),
                     ),
                   ),
@@ -226,6 +235,8 @@ class _ReferenciaScreenState extends State<ReferenciaScreen> {
                               ? 'Entre ${formatMoney(p.montoMinimo)} y ${formatMoney(p.montoMaximo)}'
                               : null,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          inputFormatters: [MontoFormatter()],
+                          maxLength: 10,
                           validator: _validarMonto,
                         ),
                       ),

@@ -36,6 +36,7 @@ class Pago {
     this.fechaOperacion,
     this.tarjeta,
     this.autorizacion,
+    this.codigoError,
   });
 
   final String folio;
@@ -60,6 +61,9 @@ class Pago {
   /// Número de autorización del banco.
   final String? autorizacion;
 
+  /// Código de respuesta del proveedor cuando el pago no se aplicó (p. ej. "-1"), si el servicio lo manda.
+  final String? codigoError;
+
   factory Pago.fromJson(Map<String, dynamic> j) => Pago(
         folio: asString(j['folio']) ?? '',
         estatus: asString(j['estatus']),
@@ -76,6 +80,7 @@ class Pago {
         fechaOperacion: asDate(j['fechaOperacion']),
         tarjeta: asString(j['tarjeta']),
         autorizacion: asString(j['autorizacion']),
+        codigoError: asString(j['codigoError'] ?? j['codigoRespuesta'] ?? j['codigoProveedor']),
       );
 }
 

@@ -6,19 +6,29 @@ import 'package:provider/provider.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/utils/comprobante_pdf.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/models/comprobante_fallo.dart';
+import '../../data/models/operacion_enviada.dart';
 import '../../data/models/pago.dart';
+import '../../data/models/producto.dart';
 import '../../data/repositories/pagos_repository.dart';
 import '../../state/historial_controller.dart';
 import '../../state/nav_controller.dart';
 import '../widgets/common.dart';
+import '../widgets/comprobante_fallo_view.dart';
+import '../widgets/enviar_comprobante_correo.dart';
 import '../widgets/proveedor_logo.dart';
 import '../widgets/state_views.dart';
 
 /// Comprobante de un pago. Se usa al terminar de pagar y como detalle desde el historial.
 class ResultadoPagoScreen extends StatefulWidget {
-  const ResultadoPagoScreen({super.key, required this.pago, this.logoUrl, this.desdeHistorial = false});
+  const ResultadoPagoScreen(
+      {super.key, required this.pago, this.logoUrl, this.desdeHistorial = false, this.envio, this.producto});
 
   final Pago pago;
+
+  /// UPC y hora local con que se mandó el pago (si se hizo desde este teléfono).
+  final OperacionEnviada? envio;
+  final Producto? producto;
   final String? logoUrl;
   final bool desdeHistorial;
 
@@ -28,12 +38,18 @@ class ResultadoPagoScreen extends StatefulWidget {
 
 class _ResultadoPagoScreenState extends State<ResultadoPagoScreen> {
   late Pago _pago = widget.pago;
+  late OperacionEnviada? _envio = widget.envio;
   bool _consultando = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    if (_envio == null) {
+      OperacionesLocales().porFolio(widget.pago.folio).then((e) {
+        if (mounted && e != null) setState(() => _envio = e);
+      });
+    }
     // En el detalle se consulta el folio para mostrar el estado más reciente.
     if (widget.desdeHistorial) WidgetsBinding.instance.addPostFrameCallback((_) => _consultar());
   }
@@ -136,8 +152,17 @@ class _ResultadoPagoScreenState extends State<ResultadoPagoScreen> {
                       if ((p.autorizacion ?? '').isNotEmpty)
                         InfoRow(label: 'Autorización bancaria', value: p.autorizacion!, selectable: true),
                       if (p.estatus != null) InfoRow(label: 'Estatus', value: p.estatus!),
+                      if (_envio != null && p.resultado != ResultadoPago.rechazado) ...[
+                        InfoRow(label: 'UPC enviado', value: _envio!.upc, selectable: true),
+                        InfoRow(label: 'Fecha y hora de envío', value: formatDateTime(_envio!.fechaEnvio)),
+                      ],
                     ],
                   ),
+                  if (p.resultado == ResultadoPago.rechazado) ...[
+                    const SizedBox(height: 12),
+                    ComprobanteFalloView(
+                        fallo: ComprobanteFallo.desdePago(p, envio: _envio, producto: widget.producto)),
+                  ],
                   const SizedBox(height: 8),
                   TextButton.icon(
                     onPressed: () {
@@ -152,10 +177,18 @@ class _ResultadoPagoScreenState extends State<ResultadoPagoScreen> {
                       // Abre el diálogo de impresión del sistema: imprimir o guardar como PDF (igual que la web)
                       onPressed: () => Printing.layoutPdf(
                         name: 'comprobante-${p.folio}.pdf',
-                        onLayout: (_) => ComprobantePdf.generar(p),
+                        onLayout: (_) => ComprobantePdf.generar(p, envio: _envio),
                       ),
                       icon: const Icon(Icons.picture_as_pdf_outlined),
                       label: const Text('Imprimir o guardar comprobante (PDF)'),
+                    ),
+                  if (p.resultado == ResultadoPago.exitoso)
+                    EnviarComprobanteCorreo(
+                      generarPdf: () => ComprobantePdf.generar(p, envio: _envio),
+                      nombreArchivo: 'comprobante-${p.folio}.pdf',
+                      asunto: 'Comprobante de pago ${p.servicio ?? ''} · folio ${p.folio}',
+                      cuerpo: 'Comprobante de tu pago de ${p.producto ?? p.servicio ?? 'servicio'} por '
+                          '${formatMoney(p.monto)}. Folio: ${p.folio}.',
                     ),
                   if (p.resultado == ResultadoPago.pendiente) ...[
                     const MessageBanner(

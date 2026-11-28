@@ -13,7 +13,7 @@ import DetailList from '../components/DetailList';
 import PaymentResult from '../components/PaymentResult';
 import EmptyState from '../components/EmptyState';
 import { formatoMoneda, nuevaIdempotencyKey } from '../utils/formato';
-import { validarReferencia } from '../utils/validacion';
+import { ayudaReferencia, etiquetaReferencia, limpiarMonto, limpiarReferencia, validarReferencia } from '../utils/validacion';
 import { tarjetaParaApi, validarTarjeta } from '../utils/tarjeta';
 import { tarjetasApi } from '../api/tarjetasApi';
 import FormularioTarjeta, { TARJETA_VACIA, descripcionTarjeta } from '../components/FormularioTarjeta';
@@ -194,9 +194,7 @@ export default function PayPage() {
   };
 
   const regla = producto.referencia;
-  const ayudaRef = regla
-    ? `${regla.soloDigitos ? 'Solo números' : 'Letras y números'}${regla.longitudMinima ? `, ${regla.longitudMinima === regla.longitudMaxima ? regla.longitudMinima : `${regla.longitudMinima} a ${regla.longitudMaxima}`} caracteres` : ''}`
-    : 'Número de teléfono, contrato o referencia del recibo';
+  const ayudaRef = ayudaReferencia(regla);
 
   return (
     <div className="pago">
@@ -217,9 +215,10 @@ export default function PayPage() {
         <form className="tarjeta formulario" onSubmit={validar} noValidate>
           <h2>Valida tu referencia</h2>
           <p className="texto-suave">Antes de pagar confirmamos con el proveedor que la referencia existe.</p>
-          <Field label="Referencia" value={referencia} autoFocus
-            inputMode={regla?.soloDigitos ? 'numeric' : 'text'} maxLength={regla?.longitudMaxima || undefined}
-            onChange={(e) => { setReferencia(e.target.value); setErrores({}); setErrorValidacion(null); }}
+          <Field label={etiquetaReferencia(regla)} value={referencia} autoFocus autoComplete="off"
+            inputMode={regla?.soloDigitos ? 'numeric' : 'text'} maxLength={regla?.longitudMaxima || 40}
+            placeholder={regla?.ejemplo ? `Ej. ${regla.ejemplo}` : undefined}
+            onChange={(e) => { setReferencia(limpiarReferencia(e.target.value, regla)); setErrores({}); setErrorValidacion(null); }}
             error={errores.referencia} ayuda={ayudaRef} />
           {errorValidacion && (
             <Alert tipo="error" titulo={errorValidacion.status === 503 ? 'Validación no disponible' : 'No se pudo validar la referencia'}>
@@ -236,8 +235,8 @@ export default function PayPage() {
           <h2>Paga con tu tarjeta de débito</h2>
           <Alert tipo="exito">Referencia validada. {vencida ? '' : `Tienes ${Math.floor(restante / 60000)}:${String(Math.floor(restante / 1000) % 60).padStart(2, '0')} min para pagar.`}</Alert>
           {producto.montoVariable && adeudo == null && (
-            <Field label="Monto a pagar (MXN)" type="number" step="0.01" inputMode="decimal" value={monto}
-              min={producto.montoMinimo} max={producto.montoMaximo} onChange={(e) => setMonto(e.target.value)} error={errores.monto}
+            <Field label="Monto a pagar (MXN)" inputMode="decimal" value={monto} maxLength={10} placeholder="0.00"
+              onChange={(e) => setMonto(limpiarMonto(e.target.value))} error={errores.monto}
               ayuda={validacion.montoAdeudo ? `Adeudo reportado: ${formatoMoneda(validacion.montoAdeudo)}` : undefined} />
           )}
           <DetailList

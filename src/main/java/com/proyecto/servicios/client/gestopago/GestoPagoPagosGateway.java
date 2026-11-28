@@ -64,19 +64,33 @@ public class GestoPagoPagosGateway implements ProveedorPagosGateway {
     private final Set<String> codigosAprobada;
     private final Set<String> codigosRechazo;
     private final boolean consultaConfigurada;
+    /** Campos donde se busca la autorización: primero el de GESTOPAGO_CAMPO_AUTORIZACION, luego los conocidos. */
+    private String[] camposAutorizacion = CAMPOS_AUTORIZACION;
 
     public GestoPagoPagosGateway(GestoPagoTransaccionesClient client,
                                  @Value("${gestopago.tx.codigos-aprobada:0,00}") Set<String> codigosAprobada,
                                  @Value("${gestopago.tx.codigos-rechazo:}") Set<String> codigosRechazo) {
-        this(client, codigosAprobada, codigosRechazo, "");
+        this(client, codigosAprobada, codigosRechazo, "", "");
+    }
+
+    public GestoPagoPagosGateway(GestoPagoTransaccionesClient client, Set<String> codigosAprobada,
+                                 Set<String> codigosRechazo, String consultaPath) {
+        this(client, codigosAprobada, codigosRechazo, consultaPath, "");
     }
 
     @org.springframework.beans.factory.annotation.Autowired
     public GestoPagoPagosGateway(GestoPagoTransaccionesClient client,
                                  @Value("${gestopago.tx.codigos-aprobada:0,00}") Set<String> codigosAprobada,
                                  @Value("${gestopago.tx.codigos-rechazo:}") Set<String> codigosRechazo,
-                                 @Value("${gestopago.tx.consulta-path:}") String consultaPath) {
+                                 @Value("${gestopago.tx.consulta-path:}") String consultaPath,
+                                 @Value("${gestopago.tx.campo-autorizacion:}") String campoAutorizacion) {
         this.client = client;
+        if (StringUtils.isNotBlank(campoAutorizacion)) {
+            java.util.List<String> campos = new java.util.ArrayList<>();
+            campos.add(campoAutorizacion.strip());
+            campos.addAll(java.util.List.of(CAMPOS_AUTORIZACION));
+            this.camposAutorizacion = campos.toArray(String[]::new);
+        }
         this.consultaConfigurada = StringUtils.isNotBlank(consultaPath) && !"/".equals(consultaPath.strip());
         this.codigosAprobada = limpiar(codigosAprobada);
         this.codigosRechazo = limpiar(codigosRechazo);
@@ -136,7 +150,11 @@ public class GestoPagoPagosGateway implements ProveedorPagosGateway {
         }
         String valor = codigo.get();
         if (codigosAprobada.contains(valor)) {
-            String autorizacion = respuesta.buscar(CAMPOS_AUTORIZACION).orElse(null);
+            String autorizacion = respuesta.buscar(camposAutorizacion).orElse(null);
+            if (autorizacion == null) {
+                // Solo los NOMBRES de los campos (nunca valores) para saber cuál configurar en GESTOPAGO_CAMPO_AUTORIZACION
+                log.warn("GestoPago aprobó sin número de autorización reconocible; campos recibidos={}", respuesta.nombresDeCampos());
+            }
             String folio = respuesta.buscar("TRANSACCION", "idTransaccion", "folio").orElse(autorizacion);
             return ResultadoProveedor.aprobada(folio, autorizacion, valor);
         }

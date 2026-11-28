@@ -52,6 +52,8 @@ class RegistroData {
   final String pais;
   final String ocupacion;
   final String empresa;
+
+  /// Valor del rango de ingreso elegido (ver `RangoIngreso`).
   final double ingresoMensual;
   final String password;
 

@@ -16,7 +16,12 @@ import com.proyecto.servicios.repositorys.pagos.PagoServicioRepository;
 import com.proyecto.servicios.repositorys.pagos.TarjetaGuardadaRepository;
 import com.proyecto.servicios.seguridad.ClienteAutenticado;
 import com.proyecto.servicios.seguridad.TokenClienteService;
+import com.proyecto.servicios.service.notificaciones.NotificadorComprobante;
 import com.proyecto.servicios.service.pagos.ConciliacionPagosService;
+import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
@@ -132,6 +137,8 @@ class PagoServicioIntegrationTest {
     @Autowired private MovimientoCuentaRepository movimientoRepository;
     @Autowired private ConciliacionPagosService conciliacionPagosService;
     @Autowired private ValidacionReferenciaRepository validacionRepository;
+    /** El correo del comprobante falla en TODAS las pruebas de esta clase: el pago nunca debe verse afectado. */
+    @MockBean private NotificadorComprobante notificador;
 
     private Cliente cliente;
     private String numeroCuenta;
@@ -145,6 +152,37 @@ class PagoServicioIntegrationTest {
         cliente = crearCliente(new BigDecimal("1000.00"), true, "ACTIVA");
         numeroCuenta = cliente.getCuenta().getNumeroCuenta();
         token = "Bearer " + tokenClienteService.emitir(cliente.getId(), List.of(ClienteAutenticado.PERMISO_PAGAR_SERVICIOS), Duration.ofMinutes(5));
+        Mockito.when(notificador.habilitado()).thenReturn(true);
+        Mockito.when(notificador.enviar(ArgumentMatchers.any())).thenThrow(new IllegalStateException("Brevo caído"));
+    }
+
+    @Test
+    @DisplayName("Comprobante por correo: se manda al correo registrado con UPC y hora local; si el envío falla, el pago no cambia")
+    void comprobantePorCorreo() throws Exception {
+        String upc = "750123456789";
+        String folio = folio(mockMvc.perform(post(URL)
+                        .header("Authorization", token)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .header("X-UPC", upc)
+                        .header("X-Hora-Local", "2026-11-27T18:30:00-06:00")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(solicitud("1", "100", "5512345678", "100.00")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.datos.estatus").value("APROBADA"))
+                .andReturn());
+
+        // Se envía en segundo plano: se espera el correo de ESTE folio
+        Mockito.verify(notificador, Mockito.timeout(5000))
+                .enviar(ArgumentMatchers.argThat(c -> c != null && c.asunto().contains(folio)));
+        ArgumentCaptor<NotificadorComprobante.CorreoSaliente> correos = ArgumentCaptor.forClass(NotificadorComprobante.CorreoSaliente.class);
+        Mockito.verify(notificador, Mockito.atLeastOnce()).enviar(correos.capture());
+        NotificadorComprobante.CorreoSaliente correo = correos.getAllValues().stream()
+                .filter(c -> c != null && c.asunto().contains(folio)).findFirst().orElseThrow();
+        assertThat(correo.para()).isEqualTo(cliente.getCorreo());
+        assertThat(correo.asunto()).startsWith("Pago exitoso");
+        assertThat(correo.html()).contains(upc, "27/11/2026 18:30:00 -06:00", "******5678", "48213907")
+                .doesNotContain("5512345678");
+        assertThat(pagoRepository.findByFolio(folio).orElseThrow().getEstatus()).isEqualTo(EstatusPago.APROBADA);
     }
 
     @Test

@@ -74,7 +74,7 @@ class PagoServicioControllerTest {
     @ParameterizedTest
     @CsvSource({"APROBADA,201,0", "RECHAZADA,422,1", "EN_CONCILIACION,202,0", "REVISION_MANUAL,202,0"})
     void estatusDelPago_definenElCodigoHttp(EstatusPago estatus, int http, int codigo) throws Exception {
-        when(pagoServicioService.pagar(any(), any(), any())).thenReturn(new ResultadoPagoServicio(dto(estatus), false));
+        when(pagoServicioService.pagar(any(), any(), any(), any())).thenReturn(new ResultadoPagoServicio(dto(estatus), false));
 
         pagar().andExpect(status().is(http))
                 .andExpect(jsonPath("$.codigo").value(codigo))
@@ -84,7 +84,7 @@ class PagoServicioControllerTest {
 
     @Test
     void solicitudRepetida_200ConEncabezado() throws Exception {
-        when(pagoServicioService.pagar(any(), any(), any())).thenReturn(new ResultadoPagoServicio(dto(EstatusPago.APROBADA), true));
+        when(pagoServicioService.pagar(any(), any(), any(), any())).thenReturn(new ResultadoPagoServicio(dto(EstatusPago.APROBADA), true));
 
         pagar().andExpect(status().isOk()).andExpect(header().string("Idempotent-Replayed", "true"));
     }
@@ -121,7 +121,7 @@ class PagoServicioControllerTest {
 
     @Test
     void errorDeNegocio_usaStatusYMensajeSeguro() throws Exception {
-        when(pagoServicioService.pagar(any(), any(), any())).thenThrow(new SaldoInsuficienteException());
+        when(pagoServicioService.pagar(any(), any(), any(), any())).thenThrow(new SaldoInsuficienteException());
 
         pagar().andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.error").value("Saldo insuficiente"))
@@ -130,14 +130,14 @@ class PagoServicioControllerTest {
 
     @Test
     void catalogoNoDisponible_503() throws Exception {
-        when(pagoServicioService.pagar(any(), any(), any())).thenThrow(new CatalogoNoDisponibleException());
+        when(pagoServicioService.pagar(any(), any(), any(), any())).thenThrow(new CatalogoNoDisponibleException());
 
         pagar().andExpect(status().isServiceUnavailable());
     }
 
     @Test
     void errorInesperado_500SinDetallesInternos() throws Exception {
-        when(pagoServicioService.pagar(any(), any(), any()))
+        when(pagoServicioService.pagar(any(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("jdbc:mysql://10.0.0.5 password=secreto"));
 
         pagar().andExpect(status().isInternalServerError())

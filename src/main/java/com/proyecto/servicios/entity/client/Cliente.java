@@ -74,7 +74,7 @@ public class Cliente {
     @Column(nullable = false, length = 100)
     private String empresa;
 
-    @Column(name = "ingreso_mensual", nullable = false, precision = 12, scale = 2)
+    @Column(name = "ingreso_mensual", precision = 12, scale = 2)
     private BigDecimal ingresoMensual;
 
     // Control y Baja Lógica

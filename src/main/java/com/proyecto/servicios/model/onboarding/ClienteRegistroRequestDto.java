@@ -81,7 +81,7 @@ public class ClienteRegistroRequestDto {
     @Size(max = 100, message = "La empresa no puede exceder los 100 caracteres")
     private String empresa;
 
-    @NotNull(message = "El ingreso mensual es obligatorio")
+    // Opcional: el formulario de registro ya no lo pide.
     @DecimalMin(value = "0.01", message = "El ingreso mensual debe ser mayor a cero")
     @Digits(integer = 10, fraction = 2, message = "El ingreso mensual admite hasta 10 enteros y 2 decimales")
     private BigDecimal ingresoMensual;

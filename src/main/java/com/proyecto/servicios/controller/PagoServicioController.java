@@ -12,6 +12,7 @@ import com.proyecto.servicios.model.pagos.ResolucionManualRequestDto;
 import com.proyecto.servicios.model.pagos.ResultadoPago;
 import com.proyecto.servicios.seguridad.ClienteActual;
 import com.proyecto.servicios.seguridad.ClienteAutenticado;
+import com.proyecto.servicios.service.notificaciones.DatosComprobante;
 import com.proyecto.servicios.service.pagos.PagoServicioService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -41,14 +42,20 @@ public class PagoServicioController {
 
     static final String IDEMPOTENCY_KEY = "Idempotency-Key";
     static final String IDEMPOTENT_REPLAYED = "Idempotent-Replayed";
+    static final String UPC = "X-UPC";
+    static final String HORA_LOCAL = "X-Hora-Local";
 
     private final PagoServicioService pagoServicioService;
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<PagoServicioResponseDto>> pagar(@ClienteActual ClienteAutenticado cliente,
                                                                       @RequestHeader(IDEMPOTENCY_KEY) String idempotencyKey,
+                                                                      @RequestHeader(value = UPC, required = false) String upc,
+                                                                      @RequestHeader(value = HORA_LOCAL, required = false) String horaLocal,
                                                                       @Valid @RequestBody PagoServicioRequestDto solicitud) {
-        PagoServicioService.ResultadoPagoServicio resultado = pagoServicioService.pagar(cliente, idempotencyKey, solicitud);
+        // Opcionales (app móvil): solo para el comprobante por correo; un valor inválido se ignora
+        DatosComprobante datos = DatosComprobante.desdeEncabezados(upc, horaLocal);
+        PagoServicioService.ResultadoPagoServicio resultado = pagoServicioService.pagar(cliente, idempotencyKey, solicitud, datos);
         PagoServicioResponseDto pago = resultado.pago();
         HttpStatus status = resultado.repetida() ? HttpStatus.OK : statusPara(pago.getEstatus());
         ApiResponse<PagoServicioResponseDto> cuerpo = ApiResponse.of(status.value(), mensajePara(pago.getEstatus()), pago);

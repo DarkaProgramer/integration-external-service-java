@@ -35,7 +35,7 @@ public class SeguridadWebConfig implements WebMvcConfigurer {
         registry.addMapping("/api/**")
                 .allowedOrigins(origenesPermitidos)
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-                .allowedHeaders("Authorization", "Content-Type", "Idempotency-Key")
+                .allowedHeaders("Authorization", "Content-Type", "Idempotency-Key", "X-UPC", "X-Hora-Local")
                 .exposedHeaders("Idempotent-Replayed", "WWW-Authenticate")
                 .maxAge(3600);
     }

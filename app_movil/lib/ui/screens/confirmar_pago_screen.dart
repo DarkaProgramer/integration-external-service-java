@@ -5,6 +5,9 @@ import 'package:provider/provider.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/tarjeta.dart';
+import '../../core/utils/upc.dart';
+import '../../data/models/comprobante_fallo.dart';
+import '../../data/models/operacion_enviada.dart';
 import '../../data/models/producto.dart';
 import '../../data/models/tarjeta.dart';
 import '../../data/models/validacion.dart';
@@ -17,6 +20,7 @@ import '../widgets/common.dart';
 import '../widgets/formulario_tarjeta.dart';
 import '../widgets/proveedor_logo.dart';
 import '../widgets/state_views.dart';
+import 'pago_no_procesado_screen.dart';
 import 'resultado_pago_screen.dart';
 
 /// Paso 2: resumen de la operación, tarjeta de débito y confirmación explícita antes de cobrar (igual que la web).
@@ -40,6 +44,10 @@ class ConfirmarPagoScreen extends StatefulWidget {
 
 class _ConfirmarPagoScreenState extends State<ConfirmarPagoScreen> {
   late final String _idempotencyKey;
+
+  /// UPC de esta operación: se genera una vez y se reutiliza en los reintentos, igual que la llave.
+  final String _upc = Upc.generar();
+  OperacionEnviada? _envio;
   bool _procesando = false;
   bool _resultadoIncierto = false;
   String? _error;
@@ -131,8 +139,12 @@ class _ConfirmarPagoScreenState extends State<ConfirmarPagoScreen> {
       _procesando = true;
       _error = null;
     });
+    // Hora local del primer envío: es la que se imprime en el comprobante
+    _envio ??= OperacionEnviada(upc: _upc, fechaEnvio: DateTime.now());
     try {
       final pago = await repo.pagar(
+        upc: _upc,
+        horaLocal: _envio!.fechaEnvio,
         idempotencyKey: _idempotencyKey,
         numeroCuenta: cuenta,
         producto: widget.producto,
@@ -149,8 +161,11 @@ class _ConfirmarPagoScreenState extends State<ConfirmarPagoScreen> {
       if (!mounted) return;
       context.read<HistorialController>().recargar();
       auth.recargarPerfil();
+      final envio = pago.folio.isEmpty ? _envio! : _envio!.conFolio(pago.folio);
+      OperacionesLocales().guardar(envio);
       Navigator.of(context).pushReplacement(MaterialPageRoute(
-        builder: (_) => ResultadoPagoScreen(pago: pago, logoUrl: widget.producto.logoUrl),
+        builder: (_) => ResultadoPagoScreen(
+            pago: pago, logoUrl: widget.producto.logoUrl, envio: envio, producto: widget.producto),
       ));
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -158,17 +173,31 @@ class _ConfirmarPagoScreenState extends State<ConfirmarPagoScreen> {
         _resultadoIncierto = e.isNetwork;
         if (e.isNetwork) {
           _error = 'No recibimos respuesta del servidor, así que no sabemos si el pago se procesó. '
-              'Reintenta: se usa la misma operación y no se cobrará dos veces.';
+              'Reintenta: se usa la misma operación (UPC $_upc) y no se cobrará dos veces.';
         } else if (e.statusCode == 404 && !_usarNueva) {
           _error = '${e.message} Elige otra tarjeta o agrega una nueva.';
           _seleccion = null;
           _cargarTarjetas();
-        } else if (e.statusCode == 409) {
-          _error = '${e.message} Revisa tu historial antes de intentar de nuevo.';
-        } else {
+        } else if (e.statusCode == 400 || e.statusCode == 401 || e.statusCode == 404) {
+          // Datos de la tarjeta o de la sesión: se corrigen aquí mismo
           _error = e.fullMessage;
+        } else {
+          _error = null;
         }
       });
+      // El servicio no procesó el pago y no hay folio: comprobante con el motivo, el código y el UPC enviado
+      if (!e.isNetwork && !(e.statusCode == 400 || e.statusCode == 401 || e.statusCode == 404)) {
+        OperacionesLocales().guardar(_envio!);
+        Navigator.of(context).pushReplacement(MaterialPageRoute(
+          builder: (_) => PagoNoProcesadoScreen(
+            fallo: ComprobanteFallo.desdeError(e,
+                producto: widget.producto,
+                referenciaEnmascarada: widget.validacion.referenciaEnmascarada,
+                monto: widget.monto,
+                envio: _envio),
+          ),
+        ));
+      }
     } finally {
       if (mounted) setState(() => _procesando = false);
     }

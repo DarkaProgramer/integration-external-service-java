@@ -431,11 +431,11 @@ class ClienteRegistroRequestDtoValidationTest {
         }
 
         @Test
-        @DisplayName("Ingreso nulo — violación @NotNull")
-        void ingresoMensual_nulo_violacion() {
+        @DisplayName("Ingreso nulo — válido (ya no se pide en el registro)")
+        void ingresoMensual_nulo_valido() {
             ClienteRegistroRequestDto dto = buildDtoValido();
             dto.setIngresoMensual(null);
-            assertThat(hasViolationOnField(validate(dto), "ingresoMensual")).isTrue();
+            assertThat(hasViolationOnField(validate(dto), "ingresoMensual")).isFalse();
         }
 
         @Test

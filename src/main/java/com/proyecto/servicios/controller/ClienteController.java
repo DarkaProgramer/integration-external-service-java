@@ -8,6 +8,8 @@ import com.proyecto.servicios.model.onboarding.ClienteRegistroRequestDto;
 import com.proyecto.servicios.model.onboarding.ClienteResponseDto;
 import com.proyecto.servicios.service.ClienteService;
 import jakarta.validation.Valid;
+import com.proyecto.servicios.seguridad.ClienteActual;
+import com.proyecto.servicios.seguridad.ClienteAutenticado;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -34,7 +36,8 @@ public class ClienteController {
     private final ClienteService clienteService;
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ApiResponse<ClienteResponseDto>> registrar(@Valid @RequestBody ClienteRegistroRequestDto request) {
+    public ResponseEntity<ApiResponse<ClienteResponseDto>> registrar(@ClienteActual ClienteAutenticado admin, @Valid @RequestBody ClienteRegistroRequestDto request) {
+        admin.exigirPermiso(ClienteAutenticado.PERMISO_ADMINISTRAR_CLIENTES);
         ClienteResponseDto cliente = clienteService.registrar(request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.of(HttpStatus.CREATED.value(), "Cliente registrado correctamente", cliente));
@@ -45,7 +48,8 @@ public class ClienteController {
      * Se usa POST porque los criterios viajan en el cuerpo de la petición.
      */
     @PostMapping(value = "/buscar", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ApiResponse<List<ClienteResponseDto>>> buscar(@Valid @RequestBody ClienteConsultaRequestDto filtros) {
+    public ResponseEntity<ApiResponse<List<ClienteResponseDto>>> buscar(@ClienteActual ClienteAutenticado admin, @Valid @RequestBody ClienteConsultaRequestDto filtros) {
+        admin.exigirPermiso(ClienteAutenticado.PERMISO_ADMINISTRAR_CLIENTES);
         List<ClienteResponseDto> clientes = clienteService.buscar(filtros);
         String mensaje = clientes.isEmpty()
                 ? "No se encontraron clientes con los criterios indicados"
@@ -54,13 +58,15 @@ public class ClienteController {
     }
 
     @PutMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ApiResponse<ClienteResponseDto>> actualizar(@Valid @RequestBody ClienteActualizarRequestDto request) {
+    public ResponseEntity<ApiResponse<ClienteResponseDto>> actualizar(@ClienteActual ClienteAutenticado admin, @Valid @RequestBody ClienteActualizarRequestDto request) {
+        admin.exigirPermiso(ClienteAutenticado.PERMISO_ADMINISTRAR_CLIENTES);
         ClienteResponseDto cliente = clienteService.actualizar(request);
         return ResponseEntity.ok(ApiResponse.of(HttpStatus.OK.value(), "Cliente actualizado correctamente", cliente));
     }
 
     @DeleteMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ApiResponse<ClienteResponseDto>> darDeBaja(@Valid @RequestBody ClienteEliminarRequestDto request) {
+    public ResponseEntity<ApiResponse<ClienteResponseDto>> darDeBaja(@ClienteActual ClienteAutenticado admin, @Valid @RequestBody ClienteEliminarRequestDto request) {
+        admin.exigirPermiso(ClienteAutenticado.PERMISO_ADMINISTRAR_CLIENTES);
         ClienteResponseDto cliente = clienteService.darDeBaja(request.getIdentificadorFiscal());
         return ResponseEntity.ok(ApiResponse.of(HttpStatus.OK.value(), "Cliente dado de baja correctamente", cliente));
     }

@@ -85,7 +85,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       prefixIcon: Icons.mail_outline,
                       keyboardType: TextInputType.emailAddress,
                       autofillHints: const [AutofillHints.email, AutofillHints.username],
-                      validator: Validators.email,
+                      validator: Validators.emailFormato,
                       maxLength: 100,
                     ),
                     PasswordField(

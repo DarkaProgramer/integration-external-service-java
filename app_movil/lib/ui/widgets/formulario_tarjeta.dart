@@ -94,6 +94,8 @@ class _FormularioTarjetaState extends State<FormularioTarjeta> {
           hint: 'Como aparece en la tarjeta',
           textCapitalization: TextCapitalization.characters,
           autofillHints: const [AutofillHints.creditCardName],
+          inputFormatters: [TitularFormatter()],
+          maxLength: TarjetaUtils.maximoTitular,
           validator: TarjetaUtils.validarTitular,
         ),
         Row(

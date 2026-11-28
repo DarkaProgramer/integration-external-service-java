@@ -6,6 +6,8 @@ import com.proyecto.servicios.model.PersonasRequest;
 import com.proyecto.servicios.model.comun.ApiResponse;
 import com.proyecto.servicios.service.PersonaService;
 import jakarta.validation.Valid;
+import com.proyecto.servicios.seguridad.ClienteActual;
+import com.proyecto.servicios.seguridad.ClienteAutenticado;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -25,20 +27,23 @@ public class PersonaController {
     private final PersonaService personaService;
 
     @PostMapping
-    public ResponseEntity<ApiResponse<PersonaResponse>> crear(@Valid @RequestBody PersonasRequest personasRequest) {
+    public ResponseEntity<ApiResponse<PersonaResponse>> crear(@ClienteActual ClienteAutenticado admin, @Valid @RequestBody PersonasRequest personasRequest) {
+        admin.exigirPermiso(ClienteAutenticado.PERMISO_ADMINISTRAR_CLIENTES);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.of(HttpStatus.CREATED.value(), "Persona creada correctamente",
                         personaService.creaPersona(personasRequest)));
     }
 
     @PutMapping
-    public ResponseEntity<ApiResponse<PersonaResponse>> actualizar(@Valid @RequestBody PersonasRequest personasRequest) {
+    public ResponseEntity<ApiResponse<PersonaResponse>> actualizar(@ClienteActual ClienteAutenticado admin, @Valid @RequestBody PersonasRequest personasRequest) {
+        admin.exigirPermiso(ClienteAutenticado.PERMISO_ADMINISTRAR_CLIENTES);
         return ResponseEntity.ok(ApiResponse.of(HttpStatus.OK.value(), "Persona actualizada correctamente",
                 personaService.actualizaPersona(personasRequest)));
     }
 
     @DeleteMapping
-    public ResponseEntity<ApiResponse<PersonaResponse>> eliminar(@Valid @RequestBody EliminaPersonaRequest request) {
+    public ResponseEntity<ApiResponse<PersonaResponse>> eliminar(@ClienteActual ClienteAutenticado admin, @Valid @RequestBody EliminaPersonaRequest request) {
+        admin.exigirPermiso(ClienteAutenticado.PERMISO_ADMINISTRAR_CLIENTES);
         return ResponseEntity.ok(ApiResponse.of(HttpStatus.OK.value(), "Persona eliminada correctamente",
                 personaService.eliminaPersona(request)));
     }

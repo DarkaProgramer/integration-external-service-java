@@ -213,7 +213,7 @@ class FlujoUsuarioIntegrationTest {
 
         // Formato inválido para el producto: ni siquiera se consulta al proveedor
         validar(token, "1", "100", "55ABC").andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.mensaje").value("La referencia de este servicio solo admite dígitos"));
+                .andExpect(jsonPath("$.mensaje").value("El número celular solo admite números (sin letras, espacios ni guiones)"));
         // El proveedor no reconoce la referencia
         RESPUESTA_REFERENCIA.set("<RESPONSE><CODIGO>12</CODIGO><TEXTO>No existe</TEXTO></RESPONSE>");
         validar(token, "1", "100", "5512345678").andExpect(status().isUnprocessableEntity());

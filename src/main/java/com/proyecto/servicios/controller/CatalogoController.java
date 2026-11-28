@@ -54,6 +54,11 @@ public class CatalogoController {
                         .longitudMinima(p.referencia().longitudMinima())
                         .longitudMaxima(p.referencia().longitudMaxima())
                         .soloDigitos(p.referencia().soloDigitos())
+                        .tipo(p.referencia().tipo().name())
+                        .etiqueta(p.referencia().etiqueta())
+                        .ejemplo(p.referencia().ejemplo())
+                        .longitudesPermitidas(p.referencia().longitudesExactas().isEmpty() ? null
+                                : p.referencia().longitudesExactas().stream().sorted().toList())
                         .build())
                 .build();
     }

@@ -34,5 +34,13 @@ public class ProductoCatalogoDto {
         private int longitudMinima;
         private int longitudMaxima;
         private boolean soloDigitos;
+        /** CELULAR, TELEFONO, NUMERICO o ALFANUMERICO: define el teclado y la ayuda en la web y la app. */
+        private String tipo;
+        /** Nombre del dato a capturar ("El número celular"). */
+        private String etiqueta;
+        /** Ejemplo con el formato correcto, para el placeholder. */
+        private String ejemplo;
+        /** Si viene, solo se aceptan esas longitudes exactas (p. ej. CFE: 12 o 30). */
+        private java.util.List<Integer> longitudesPermitidas;
     }
 }

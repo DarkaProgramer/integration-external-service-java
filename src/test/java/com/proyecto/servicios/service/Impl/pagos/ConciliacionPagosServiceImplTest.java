@@ -33,13 +33,14 @@ class ConciliacionPagosServiceImplTest {
     @Mock private PagoServicioRepository pagoRepository;
     @Mock private PagoServicioTransacciones transacciones;
     @Mock private ProveedorPagosGateway gateway;
+    @Mock private com.proyecto.servicios.service.notificaciones.EnvioComprobantes envioComprobantes;
 
     private ConciliacionPagosServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new ConciliacionPagosServiceImpl(pagoRepository, transacciones, gateway, new PagosProperties(),
-                Clock.fixed(Instant.parse("2026-10-29T10:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2026-10-29T10:00:00Z"), ZoneOffset.UTC), new PagoServicioMapper(), envioComprobantes);
         when(pagoRepository.findIdsParaConciliar(any(), any())).thenReturn(List.of(1L));
         when(pagoRepository.findById(1L)).thenReturn(Optional.of(pago()));
     }

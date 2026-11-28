@@ -3,6 +3,8 @@ package com.proyecto.servicios.service.Impl.pagos;
 import com.proyecto.servicios.config.PagosProperties;
 import com.proyecto.servicios.entity.pagos.PagoServicio;
 import com.proyecto.servicios.repositorys.pagos.PagoServicioRepository;
+import com.proyecto.servicios.service.notificaciones.DatosComprobante;
+import com.proyecto.servicios.service.notificaciones.EnvioComprobantes;
 import com.proyecto.servicios.service.pagos.ConciliacionPagosService;
 import com.proyecto.servicios.service.pagos.ProveedorPagosGateway;
 import com.proyecto.servicios.service.pagos.ResultadoProveedor;
@@ -27,6 +29,8 @@ public class ConciliacionPagosServiceImpl implements ConciliacionPagosService {
     private final ProveedorPagosGateway proveedorPagosGateway;
     private final PagosProperties properties;
     private final Clock clock;
+    private final PagoServicioMapper mapper;
+    private final EnvioComprobantes envioComprobantes;
 
     @Override
     public int conciliarPendientes() {
@@ -55,11 +59,26 @@ public class ConciliacionPagosServiceImpl implements ConciliacionPagosService {
         Optional<ResultadoProveedor> resultado = proveedorPagosGateway.consultarEstado(SolicitudPagoProveedor.de(pago))
                 .filter(r -> r.estado() != ResultadoProveedor.Estado.INDETERMINADA);
         if (resultado.isPresent()) {
-            transacciones.aplicarResultado(id, resultado.get());
+            boolean eraFinal = pago.getEstatus().esFinal();
+            PagoServicio actualizado = transacciones.aplicarResultado(id, resultado.get());
+            if (!eraFinal && actualizado != null && actualizado.getEstatus().esFinal()) {
+                notificarComprobante(actualizado);
+            }
             return true;
         }
         // Sin respuesta concluyente: NO se reenvía ni se devuelve el dinero; se reintenta la consulta más tarde
         transacciones.registrarIntentoSinResultado(id);
         return false;
+    }
+
+    /** El pago pendiente ya quedó resuelto y guardado: se avisa al cliente por correo, en segundo plano. */
+    private void notificarComprobante(PagoServicio pago) {
+        try {
+            envioComprobantes.enviar(mapper.toDto(pago), pago.getClienteId(), pago.getCodigoProveedor(),
+                    DatosComprobante.NINGUNO);
+        } catch (RuntimeException e) {
+            log.warn("No se pudo programar el correo del comprobante: folio={} error={}", pago.getFolio(),
+                    e.getClass().getSimpleName());
+        }
     }
 }
