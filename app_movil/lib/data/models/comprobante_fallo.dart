@@ -17,6 +17,7 @@ class ComprobanteFallo {
     this.monto,
     this.folio,
     this.autorizacion,
+    this.autorizacionBancaria,
     this.upc,
     this.fechaEnvio,
   });
@@ -39,18 +40,24 @@ class ComprobanteFallo {
   /// Explicación para el usuario de por qué no se procesó y qué hacer.
   final String explicacion;
 
-  /// Número de autorización, si el servicio llegó a darlo.
+  /// Autorización del proveedor (Gestopago), si llegó a darla. En un rechazo normalmente no hay.
   final String? autorizacion;
+
+  /// Autorización del banco por el cargo a la tarjeta (ya reembolsado), si la hubo.
+  final String? autorizacionBancaria;
   final String? upc;
   final DateTime? fechaEnvio;
 
   /// Leyenda del producto (condiciones del proveedor).
   final String leyenda;
 
+  /// La fila "Motivo" solo se muestra si dice algo distinto del mensaje principal ([explicacion]).
+  bool get mostrarMotivo => motivo.trim().isNotEmpty && motivo.trim() != explicacion.trim();
+
   /// Pago que el servicio rechazó (respuesta 422 con datos del pago).
   factory ComprobanteFallo.desdePago(Pago p, {OperacionEnviada? envio, Producto? producto}) {
     final codigo = p.codigoError ?? 'RECHAZADO';
-    final motivo = MotivosPago.textoCodigo(p.codigoError) ?? p.mensaje ?? 'Operación rechazada por el proveedor';
+    final motivo = MotivosPago.motivo(p.codigoError, p.mensaje);
     final nombre = p.producto ?? producto?.nombre ?? p.servicio ?? 'Servicio';
     return ComprobanteFallo(
       producto: nombre,
@@ -60,8 +67,9 @@ class ComprobanteFallo {
       folio: p.folio.isEmpty ? null : p.folio,
       codigoError: codigo,
       motivo: motivo,
-      explicacion: MotivosPago.explicar(codigo: p.codigoError, mensaje: p.mensaje, rechazado: true),
-      autorizacion: p.autorizacionProveedor ?? p.autorizacion,
+      explicacion: MotivosPago.explicar(codigo: p.codigoError, rechazado: true),
+      autorizacion: (p.autorizacionProveedor ?? '').isEmpty ? null : p.autorizacionProveedor,
+      autorizacionBancaria: (p.autorizacion ?? '').isEmpty ? null : p.autorizacion,
       upc: envio?.upc,
       fechaEnvio: envio?.fechaEnvio,
       leyenda: MotivosPago.leyenda(servicio: p.servicio ?? producto?.servicio, categoria: producto?.categoria),
@@ -79,7 +87,7 @@ class ComprobanteFallo {
       referencia: referenciaEnmascarada,
       monto: monto,
       codigoError: codigo ?? 'HTTP ${e.statusCode}',
-      motivo: MotivosPago.textoCodigo(codigo) ?? e.message,
+      motivo: MotivosPago.motivo(codigo, e.message),
       explicacion: MotivosPago.explicar(codigo: codigo, mensaje: e.message, status: e.statusCode),
       upc: envio?.upc,
       fechaEnvio: envio?.fechaEnvio,
@@ -107,6 +115,11 @@ class MotivosPago {
 
   static String? textoCodigo(String? codigo) => codigo == null ? null : codigos[codigo.trim()]?.$1;
 
+  /// Motivo corto: el texto del código conocido, o el mensaje del servicio, o un texto genérico.
+  static String motivo(String? codigo, String? mensaje) =>
+      textoCodigo(codigo) ?? ((mensaje ?? '').trim().isEmpty ? 'Rechazado por el proveedor' : mensaje!.trim());
+
+  /// Mensaje principal del comprobante. Nunca repite el mensaje del servicio (ese va en "Motivo").
   static String explicar({String? codigo, String? mensaje, int? status, bool rechazado = false}) {
     final c = codigo == null ? null : codigos[codigo.trim()];
     if (c != null) return c.$2;
@@ -114,7 +127,7 @@ class MotivosPago {
       case 409:
         return 'Ya hay un pago igual en proceso o esta validación ya se usó. Revisa tu historial antes de volver a intentar.';
       case 422:
-        return 'El servicio rechazó la operación: ${mensaje ?? 'no cumple las reglas del producto'}. No se hizo ningún cargo.';
+        return 'El servicio rechazó la operación y no se hizo ningún cargo.';
       case 403:
         return 'Tu cuenta no tiene permiso para esta operación o no está activa.';
       case 429:
@@ -126,7 +139,7 @@ class MotivosPago {
         return 'El servicio de pagos no está disponible en este momento. No se hizo ningún cargo; intenta más tarde.';
     }
     if (rechazado) {
-      return 'El proveedor rechazó el pago${mensaje == null ? '' : ': $mensaje'}. Si se hizo un cargo, el monto se devolvió a tu tarjeta.';
+      return 'El proveedor rechazó el pago y no se aplicó. Si se hizo un cargo a tu tarjeta, ya se te devolvió.';
     }
     return mensaje ?? 'La operación no se pudo procesar.';
   }

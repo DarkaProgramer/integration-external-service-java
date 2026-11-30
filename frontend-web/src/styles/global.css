@@ -355,3 +355,11 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; w
   .modal-fondo { display: none !important; }
   .comprobante-fallo .explicacion { background: none; border: 1px solid #ccc; }
 }
+
+/* Atención a clientes (dentro del comprobante de error y en pagos pendientes) */
+.contacto-soporte { display: flex; flex-direction: column; gap: .35rem; text-align: left; margin: .75rem 0 0; padding: .75rem 1rem; border-radius: 10px; border: 1px solid var(--borde); background: var(--info-suave); }
+.contacto-acciones { display: flex; flex-wrap: wrap; gap: .4rem 1rem; }
+.contacto-acciones a { font-weight: 600; color: var(--primario); text-decoration: none; padding: .2rem 0; }
+.contacto-acciones a:hover, .contacto-acciones a:focus-visible { text-decoration: underline; }
+.contacto-soporte small { color: var(--texto-suave); }
+@media print { .contacto-soporte { background: none; border-color: #ccc; } }

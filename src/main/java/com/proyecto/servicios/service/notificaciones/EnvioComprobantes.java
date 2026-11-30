@@ -6,6 +6,8 @@ import com.proyecto.servicios.model.pagos.PagoServicioResponseDto;
 import com.proyecto.servicios.repositorys.ClienteRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
@@ -25,6 +27,14 @@ public class EnvioComprobantes {
 
     private final NotificadorComprobante notificador;
     private final ClienteRepository clienteRepository;
+    private ContactoSoporte soporte = ContactoSoporte.DEFECTO;
+
+    /** Atención a clientes que se muestra en el correo (soporte.correo / soporte.telefono / soporte.horario). */
+    @Autowired
+    void configurarSoporte(@Value("${soporte.correo:}") String correo, @Value("${soporte.telefono:}") String telefono,
+                           @Value("${soporte.horario:}") String horario) {
+        this.soporte = new ContactoSoporte(correo, telefono, horario);
+    }
 
     /**
      * @param pago            comprobante tal como se devolvió al cliente (referencia y tarjeta enmascaradas)
@@ -45,7 +55,7 @@ public class EnvioComprobantes {
             }
             String nombre = cliente.map(EnvioComprobantes::nombre).orElse(null);
             boolean enviado = notificador.enviar(new NotificadorComprobante.CorreoSaliente(correo, nombre,
-                    ComprobanteCorreoHtml.asunto(pago), ComprobanteCorreoHtml.html(pago, nombre, codigoProveedor, datos)));
+                    ComprobanteCorreoHtml.asunto(pago), ComprobanteCorreoHtml.html(pago, nombre, codigoProveedor, datos, soporte)));
             if (enviado) {
                 log.info("Comprobante enviado por correo: folio={} estatus={}", folio, pago.getEstatus());
             } else {

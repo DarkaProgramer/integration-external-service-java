@@ -19,6 +19,13 @@ export const CODIGOS = {
 
 export const textoCodigo = (codigo) => (codigo == null ? null : CODIGOS[String(codigo).trim()]?.[0] ?? null);
 
+/** Motivo corto: el texto del código conocido, o el mensaje del servicio, o un texto genérico. */
+export const motivo = (codigo, mensaje) => textoCodigo(codigo) ?? (mensaje?.trim() ? mensaje.trim() : 'Rechazado por el proveedor');
+
+/** La fila "Motivo" solo se muestra si dice algo distinto del mensaje principal. */
+export const mostrarMotivo = (f) => Boolean(f.motivo?.trim()) && f.motivo.trim() !== f.explicacion?.trim();
+
+/** Mensaje principal del comprobante. Nunca repite el mensaje del servicio (ese va en "Motivo"). */
 export function explicar({ codigo, mensaje, status, rechazado = false } = {}) {
   const c = codigo == null ? null : CODIGOS[String(codigo).trim()];
   if (c) return c[1];
@@ -26,7 +33,7 @@ export function explicar({ codigo, mensaje, status, rechazado = false } = {}) {
     case 409:
       return 'Ya hay un pago igual en proceso o esta validación ya se usó. Revisa tu historial antes de volver a intentar.';
     case 422:
-      return `El servicio rechazó la operación: ${mensaje ?? 'no cumple las reglas del producto'}. No se hizo ningún cargo.`;
+      return 'El servicio rechazó la operación y no se hizo ningún cargo.';
     case 403:
       return 'Tu cuenta no tiene permiso para esta operación o no está activa.';
     case 429:
@@ -40,7 +47,7 @@ export function explicar({ codigo, mensaje, status, rechazado = false } = {}) {
       break;
   }
   if (rechazado) {
-    return `El proveedor rechazó el pago${mensaje == null ? '' : `: ${mensaje}`}. Si se hizo un cargo, el monto se devolvió a tu tarjeta.`;
+    return 'El proveedor rechazó el pago y no se aplicó. Si se hizo un cargo a tu tarjeta, ya se te devolvió.';
   }
   return mensaje ?? 'La operación no se pudo procesar.';
 }
@@ -85,9 +92,11 @@ export function falloDesdePago(pago, { envio, producto } = {}) {
     monto: pago.monto,
     folio: pago.folio || null,
     codigoError: codigoError ?? 'RECHAZADO',
-    motivo: textoCodigo(codigoError) ?? pago.mensaje ?? 'Operación rechazada por el proveedor',
-    explicacion: explicar({ codigo: codigoError, mensaje: pago.mensaje, rechazado: true }),
-    autorizacion: pago.autorizacionProveedor ?? pago.autorizacion ?? null,
+    motivo: motivo(codigoError, pago.mensaje),
+    explicacion: explicar({ codigo: codigoError, rechazado: true }),
+    // Autorización del proveedor (Gestopago); la del banco va aparte porque el cargo se reembolsó
+    autorizacion: pago.autorizacionProveedor || null,
+    autorizacionBancaria: pago.autorizacion || null,
     upc: envio?.upc ?? null,
     fechaEnvio: envio?.fechaEnvio ?? null,
     leyenda: leyenda({ servicio, categoria: producto?.categoria }),
@@ -106,9 +115,10 @@ export function falloDesdeError(error, { producto, referenciaEnmascarada, monto,
     monto,
     folio: null,
     codigoError: codigo ?? `HTTP ${error.status}`,
-    motivo: textoCodigo(codigo) ?? error.message,
+    motivo: motivo(codigo, error.message),
     explicacion: explicar({ codigo, mensaje: error.message, status: error.status }),
     autorizacion: null,
+    autorizacionBancaria: null,
     upc: envio?.upc ?? null,
     fechaEnvio: envio?.fechaEnvio ?? null,
     leyenda: leyenda({ servicio: producto.servicio, categoria: producto.categoria }),

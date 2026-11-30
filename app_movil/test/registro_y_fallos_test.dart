@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hasani_pagos/core/config/soporte.dart';
 import 'package:hasani_pagos/core/network/api_exception.dart';
 import 'package:hasani_pagos/core/utils/comprobante_pdf.dart';
 import 'package:hasani_pagos/core/utils/correo_dominio.dart';
@@ -189,6 +190,35 @@ void main() {
       expect(f.codigoError, 'HTTP 503');
       expect(f.explicacion, contains('no está disponible'));
       expect(f.autorizacion, isNull);
+    });
+
+    test('rechazo sin código: un solo mensaje, sin repetir el del servicio; autorización bancaria aparte', () {
+      const mensaje = 'El proveedor rechazó el pago; el monto fue devuelto a su cuenta';
+      final pago = Pago.fromJson({
+        'folio': 'f-10', 'resultado': 'RECHAZADO', 'mensaje': mensaje, 'servicio': 'Telcel',
+        'producto': 'Telcel \$100', 'monto': 100, 'autorizacion': '880094',
+      });
+      final f = ComprobanteFallo.desdePago(pago);
+      expect(f.explicacion,
+          'El proveedor rechazó el pago y no se aplicó. Si se hizo un cargo a tu tarjeta, ya se te devolvió.');
+      expect(f.explicacion.contains(mensaje), isFalse);
+      expect(f.motivo, mensaje);
+      expect(f.mostrarMotivo, isTrue);
+      expect(f.autorizacion, isNull);
+      expect(f.autorizacionBancaria, '880094');
+      // 422 sin datos: texto fijo, sin concatenar el mensaje
+      expect(MotivosPago.explicar(status: 422, mensaje: 'x'), 'El servicio rechazó la operación y no se hizo ningún cargo.');
+    });
+
+    test('contacto de atención a clientes con UPC en el asunto', () {
+      expect(Soporte.texto, contains('atencionaclientes@hasanipagos.mx'));
+      expect(Soporte.texto, contains('800 123 4567'));
+      expect(Soporte.texto, contains('Lunes a viernes, de 9:00 a 18:00. Ten a la mano tu UPC.'));
+      final m = Soporte.mailto(upc: '036000291452');
+      expect(m.scheme, 'mailto');
+      expect(m.path, 'atencionaclientes@hasanipagos.mx');
+      expect(Uri.decodeComponent(m.query), contains('subject=Pago no procesado - UPC 036000291452'));
+      expect(Soporte.tel.toString(), 'tel:8001234567');
     });
   });
 }

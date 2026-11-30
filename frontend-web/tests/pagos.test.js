@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { digitoVerificadorUpc, esUpcValido, generarUpc, horaLocalIso } from '../src/utils/upc.js';
-import { esPagoNoProcesado, explicar, falloDesdeError, falloDesdePago, leyenda } from '../src/utils/comprobanteFallo.js';
+import { esPagoNoProcesado, explicar, falloDesdeError, falloDesdePago, leyenda, mostrarMotivo } from '../src/utils/comprobanteFallo.js';
+import { TEXTO_SOPORTE, mailtoSoporte, telSoporte } from '../src/config/soporte.js';
 import { revisarCorreo, sugerir } from '../src/utils/correoDominio.js';
 import { codigosPostalesApi } from '../src/api/codigosPostalesApi.js';
 
@@ -25,6 +26,30 @@ test('código -1: origen no válido, con UPC, fecha y leyenda del producto', () 
   assert.equal(f.upc, envio.upc);
   assert.match(f.leyenda, /Recarga de tiempo aire Telcel/);
   assert.match(leyenda({ servicio: 'CFE' }), /CFE/);
+});
+
+test('rechazo sin código: un solo mensaje, sin repetir el del servicio; autorización bancaria aparte', () => {
+  const mensaje = 'El proveedor rechazó el pago; el monto fue devuelto a su cuenta';
+  const f = falloDesdePago({ folio: 'f2', resultado: 'RECHAZADO', mensaje, monto: 100, autorizacion: '880094', servicio: 'Telcel' });
+  assert.equal(f.explicacion, 'El proveedor rechazó el pago y no se aplicó. Si se hizo un cargo a tu tarjeta, ya se te devolvió.');
+  assert.equal(f.explicacion.includes(mensaje), false);
+  assert.equal(f.motivo, mensaje);
+  assert.equal(mostrarMotivo(f), true);
+  assert.equal(f.autorizacion, null);
+  assert.equal(f.autorizacionBancaria, '880094');
+  assert.equal(explicar({ status: 422, mensaje: 'x' }), 'El servicio rechazó la operación y no se hizo ningún cargo.');
+  // Sin código ni mensaje: motivo genérico distinto del mensaje principal
+  assert.equal(falloDesdePago({ folio: 'f3', resultado: 'RECHAZADO' }).motivo, 'Rechazado por el proveedor');
+});
+
+test('contacto de atención a clientes con el UPC en el asunto', () => {
+  assert.match(TEXTO_SOPORTE, /atencionaclientes@hasanipagos\.mx/);
+  assert.match(TEXTO_SOPORTE, /800 123 4567/);
+  assert.match(TEXTO_SOPORTE, /Lunes a viernes, de 9:00 a 18:00\. Ten a la mano tu UPC\./);
+  const m = mailtoSoporte({ upc: '036000291452' });
+  assert.ok(m.startsWith('mailto:atencionaclientes@hasanipagos.mx?subject='));
+  assert.match(decodeURIComponent(m), /subject=Pago no procesado - UPC 036000291452/);
+  assert.equal(telSoporte(), 'tel:8001234567');
 });
 
 test('error sin folio (servicio caído) explica el motivo; 400/401/404 y red no muestran comprobante', () => {

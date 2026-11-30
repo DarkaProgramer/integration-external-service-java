@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../config/soporte.dart';
 import '../../data/models/comprobante_fallo.dart';
 import '../../data/models/operacion_enviada.dart';
 import '../../data/models/pago.dart';
@@ -67,8 +68,9 @@ class ComprobantePdf {
       ('Referencia', f.referencia),
       ('Importe', f.monto == null ? null : formatMoney(f.monto)),
       ('Código de error', f.codigoError),
-      ('Motivo', f.motivo),
-      ('Número de autorización', f.autorizacion ?? 'Sin autorización (no se aplicó)'),
+      ('Motivo', f.mostrarMotivo ? f.motivo : null),
+      ('Autorización del proveedor', f.autorizacion ?? 'Sin autorización (no se aplicó)'),
+      ('Autorización bancaria (cargo reembolsado)', f.autorizacionBancaria),
       ('UPC enviado', f.upc),
       ('Fecha y hora de envío', f.fechaEnvio == null ? null : formatDateTime(f.fechaEnvio)),
       ('Folio', f.folio),
@@ -100,6 +102,8 @@ class ComprobantePdf {
             ),
             pw.SizedBox(height: 16),
             pw.Text(f.explicacion, style: const pw.TextStyle(fontSize: 11)),
+            pw.SizedBox(height: 8),
+            pw.Text(Soporte.texto, style: const pw.TextStyle(fontSize: 10)),
             pw.SizedBox(height: 16),
             pw.Text(f.leyenda, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
           ],

@@ -66,6 +66,29 @@ class ComprobanteCorreoTest {
     }
 
     @Test
+    @DisplayName("Rechazo: el mensaje aparece una sola vez, con atención a clientes y la autorización bancaria aparte")
+    void rechazoSinRepetirYConContacto() {
+        PagoServicioResponseDto rechazado = PagoServicioResponseDto.builder()
+                .folio("f-9").estatus(EstatusPago.RECHAZADA).resultado(ResultadoPago.RECHAZADO)
+                .mensaje(ResultadoPago.mensaje(EstatusPago.RECHAZADA)).servicio("Telcel").producto("Telcel $100")
+                .monto(new BigDecimal("100.00")).autorizacion("880094").build();
+        String html = ComprobanteCorreoHtml.html(rechazado, null, "05",
+                DatosComprobante.desdeEncabezados("750123456789", null), ContactoSoporte.DEFECTO);
+
+        String mensaje = "El proveedor rechazó el pago";
+        assertThat(html.split(mensaje, -1)).hasSize(2); // una sola vez
+        assertThat(html).contains("¿Necesitas ayuda? Atención a clientes", "atencionaclientes@hasanipagos.mx",
+                        "tel:8001234567", "800 123 4567", "Lunes a viernes, de 9:00 a 18:00. Ten a la mano tu UPC.",
+                        "UPC%20750123456789", "Sin autorización (no se aplicó)", "Autorización bancaria (cargo reembolsado)", "880094")
+                .doesNotContain(">Mensaje<");
+
+        String exito = ComprobanteCorreoHtml.html(pago(EstatusPago.APROBADA, "x"), null, null, DatosComprobante.NINGUNO);
+        assertThat(exito).doesNotContain("Atención a clientes");
+        assertThat(ComprobanteCorreoHtml.html(pago(EstatusPago.EN_CONCILIACION, "x"), null, null, DatosComprobante.NINGUNO))
+                .contains("Atención a clientes", "Pago%20pendiente%20-%20folio%20f-123");
+    }
+
+    @Test
     @DisplayName("UPC y hora local: solo se aceptan si son válidos")
     void datosDeLaApp() {
         DatosComprobante ok = DatosComprobante.desdeEncabezados("750123456789", "2026-11-27T18:30:00-06:00");

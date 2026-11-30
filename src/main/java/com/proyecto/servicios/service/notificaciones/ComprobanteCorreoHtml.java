@@ -3,6 +3,9 @@ package com.proyecto.servicios.service.notificaciones;
 import com.proyecto.servicios.model.pagos.PagoServicioResponseDto;
 import com.proyecto.servicios.model.pagos.ResultadoPago;
 import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.UriUtils;
+
+import java.nio.charset.StandardCharsets;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
@@ -43,6 +46,12 @@ public final class ComprobanteCorreoHtml {
      */
     public static String html(PagoServicioResponseDto pago, String nombreCliente, String codigoProveedor,
                               DatosComprobante datos) {
+        return html(pago, nombreCliente, codigoProveedor, datos, ContactoSoporte.DEFECTO);
+    }
+
+    /** @param soporte atención a clientes; se muestra (con el UPC en el asunto) en pagos rechazados y pendientes */
+    public static String html(PagoServicioResponseDto pago, String nombreCliente, String codigoProveedor,
+                              DatosComprobante datos, ContactoSoporte soporte) {
         ResultadoPago resultado = ResultadoPago.de(pago.getEstatus());
         String color = switch (resultado) {
             case EXITOSO -> "#1b7f3b";
@@ -58,7 +67,13 @@ public final class ComprobanteCorreoHtml {
         filas.put("Monto", monto(pago.getMonto()));
         filas.put("Folio", pago.getFolio());
         filas.put("Folio del proveedor", pago.getFolioProveedor());
-        filas.put("Autorización del proveedor", pago.getAutorizacionProveedor());
+        boolean rechazado = resultado == ResultadoPago.RECHAZADO;
+        String autorizacionProveedor = pago.getAutorizacionProveedor();
+        filas.put("Autorización del proveedor", rechazado && (autorizacionProveedor == null || autorizacionProveedor.isBlank())
+                ? "Sin autorización (no se aplicó)" : autorizacionProveedor);
+        if (rechazado) {
+            filas.put("Autorización bancaria (cargo reembolsado)", pago.getAutorizacion());
+        }
         filas.put("Tarjeta", pago.getTarjeta());
         filas.put("Fecha de operación", pago.getFechaOperacion() == null ? null : FECHA.format(pago.getFechaOperacion()));
         filas.put("Hora local", extra.horaLocal() == null ? null : FECHA_ZONA.format(extra.horaLocal()));
@@ -67,7 +82,6 @@ public final class ComprobanteCorreoHtml {
         if (resultado == ResultadoPago.RECHAZADO) {
             filas.put("Código de rechazo", codigoProveedor);
         }
-        filas.put("Mensaje", pago.getMensaje());
 
         StringBuilder html = new StringBuilder(2048);
         html.append("<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"UTF-8\"><title>")
@@ -81,6 +95,14 @@ public final class ComprobanteCorreoHtml {
                 .append("<tr><td style=\"padding:16px 24px;\">");
         if (nombreCliente != null && !nombreCliente.isBlank()) {
             html.append("<p style=\"margin:0 0 12px;font-size:15px;\">Hola ").append(e(nombreCliente.trim())).append(",</p>");
+        }
+        // Un solo mensaje principal (el del estado del pago), y debajo la atención a clientes si no fue exitoso
+        if (pago.getMensaje() != null && !pago.getMensaje().isBlank()) {
+            html.append("<p style=\"margin:0 0 12px;font-size:14px;\">").append(e(pago.getMensaje())).append("</p>");
+        }
+        if (resultado != ResultadoPago.EXITOSO) {
+            html.append(bloqueSoporte(soporte == null ? ContactoSoporte.DEFECTO : soporte, extra.upc(), pago.getFolio(),
+                    rechazado ? "Pago no procesado" : "Pago pendiente"));
         }
         html.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"font-size:14px;border-collapse:collapse;\">");
         filas.forEach((etiqueta, valor) -> {
@@ -97,6 +119,18 @@ public final class ComprobanteCorreoHtml {
                 .append("Si no reconoces esta operación, contacta a soporte con el folio.")
                 .append("</td></tr></table></body></html>");
         return html.toString();
+    }
+
+    /** "¿Necesitas ayuda? Atención a clientes" con mailto (UPC o folio en el asunto) y tel. */
+    static String bloqueSoporte(ContactoSoporte s, String upc, String folio, String tema) {
+        String asunto = upc != null ? tema + " - UPC " + upc : (folio != null ? tema + " - folio " + folio : tema);
+        String mailto = "mailto:" + s.correo() + "?subject=" + UriUtils.encodeQueryParam(asunto, StandardCharsets.UTF_8);
+        return "<div style=\"margin:0 0 16px;padding:12px 14px;border-radius:8px;background:#eef4ff;border:1px solid #c9d8f5;font-size:14px;\">"
+                + "<strong>" + e(ContactoSoporte.TITULO) + "</strong><br>"
+                + "<a href=\"" + e(mailto) + "\" style=\"color:#0b57d0;font-weight:bold;\">" + e(s.correo()) + "</a>"
+                + " &nbsp;·&nbsp; "
+                + "<a href=\"tel:" + e(s.telefonoMarcar()) + "\" style=\"color:#0b57d0;font-weight:bold;\">" + e(s.telefono()) + "</a><br>"
+                + "<span style=\"font-size:12px;color:#57606a;\">" + e(s.horario()) + "</span></div>";
     }
 
     private static String monto(BigDecimal monto) {

@@ -1,7 +1,7 @@
 name: hasani_pagos
 description: "App móvil de pago de servicios (Gestopago) del proyecto Hasani."
 publish_to: 'none'
-version: 1.1.1+3
+version: 1.1.2+4
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -17,6 +17,7 @@ dependencies:
   device_info_plus: ^11.1.0
   pdf: ^3.11.1
   printing: ^5.13.4
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

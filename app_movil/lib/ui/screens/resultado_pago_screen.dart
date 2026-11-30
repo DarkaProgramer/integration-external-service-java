@@ -120,7 +120,8 @@ class _ResultadoPagoScreenState extends State<ResultadoPagoScreen> {
                   Text(titulo,
                       textAlign: TextAlign.center,
                       style: theme.textTheme.headlineSmall?.copyWith(color: color, fontWeight: FontWeight.w700)),
-                  if ((p.mensaje ?? '').isNotEmpty) ...[
+                  // En un rechazo el comprobante de abajo ya lo explica: no se repite el mensaje aquí
+                  if ((p.mensaje ?? '').isNotEmpty && p.resultado != ResultadoPago.rechazado) ...[
                     const SizedBox(height: 8),
                     Text(p.mensaje!, textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
                   ],
@@ -196,6 +197,8 @@ class _ResultadoPagoScreenState extends State<ResultadoPagoScreen> {
                       message: 'El proveedor aún no confirma este pago. El monto queda retenido; '
                           'consulta el estado más tarde con el botón de actualizar.',
                     ),
+                    const SizedBox(height: 8),
+                    ContactoSoporte(upc: _envio?.upc, folio: p.folio, tema: 'Pago pendiente'),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
                       onPressed: _consultando ? null : _consultar,

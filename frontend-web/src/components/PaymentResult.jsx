@@ -4,6 +4,7 @@ import ProductLogo from './ProductLogo';
 import StatusBadge from './StatusBadge';
 import ComprobanteFallo from './ComprobanteFallo';
 import EnviarComprobanteCorreo from './EnviarComprobanteCorreo';
+import ContactoSoporte from './ContactoSoporte';
 import { formatoFecha, formatoMoneda } from '../utils/formato';
 import { falloDesdePago } from '../utils/comprobanteFallo';
 import { operacionesLocales } from '../utils/operacionesLocales';
@@ -40,7 +41,9 @@ export default function PaymentResult({ pago, envio: envioInicial, producto, chi
       <div className="tarjeta comprobante">
         <div className={`resultado-icono resultado-${e.clase}`} aria-hidden>{e.icono}</div>
         <h2>{e.titulo}</h2>
-        {pago.mensaje && <p className="texto-suave">{pago.mensaje}</p>}
+        {/* En un rechazo el comprobante de abajo ya lo explica: no se repite el mensaje aquí */}
+        {pago.mensaje && !rechazado && <p className="texto-suave">{pago.mensaje}</p>}
+        {pago.resultado === 'PENDIENTE' && <ContactoSoporte upc={envio?.upc} folio={pago.folio} tema="Pago pendiente" />}
         <div className="comprobante-servicio">
           <ProductLogo nombre={[pago.servicio, pago.producto].filter(Boolean).join(' ')} tamano={48} />
           <strong>{pago.producto || pago.servicio}</strong>
