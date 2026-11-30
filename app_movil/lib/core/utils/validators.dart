@@ -52,7 +52,8 @@ class Validators {
     final r = required(v, campo);
     if (r != null) return r;
     final t = v!.trim();
-    if (!optional && t.length < 2) return 'Mínimo 2 caracteres';
+    // Mínimo 3 también para el segundo nombre (opcional) cuando se escribe
+    if (t.length < 3) return 'Mínimo 3 caracteres';
     if (t.length > 50) return 'Máximo 50 caracteres';
     return _letras.hasMatch(t) ? null : 'Solo letras y espacios';
   }

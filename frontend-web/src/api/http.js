@@ -3,12 +3,14 @@ import { tokenStore } from '../auth/tokenStore';
 
 /** Error de la API con el formato {status, error, mensaje, ruta, detalles}. */
 export class ApiError extends Error {
-  constructor(status, mensaje, { detalles = null, datos = null } = {}) {
+  constructor(status, mensaje, { detalles = null, datos = null, cuerpo = null } = {}) {
     super(mensaje);
     this.name = 'ApiError';
     this.status = status;
     this.detalles = detalles;
     this.datos = datos;
+    /** Respuesta completa del API (p. ej. para leer el código de error del comprobante de operación no procesada). */
+    this.cuerpo = cuerpo;
   }
   get esDeRed() {
     return this.status === 0;
@@ -115,5 +117,6 @@ export async function request(ruta, { method = 'GET', body, headers = {}, auth =
   throw new ApiError(resp.status, cuerpo?.mensaje || MENSAJES_POR_STATUS[resp.status] || 'Ocurrió un error inesperado.', {
     detalles: cuerpo?.detalles,
     datos: cuerpo?.datos,
+    cuerpo,
   });
 }

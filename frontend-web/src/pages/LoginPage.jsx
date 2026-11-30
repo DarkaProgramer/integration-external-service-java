@@ -5,11 +5,12 @@ import AuthLayout from './AuthLayout';
 import Field from '../components/Field';
 import Button from '../components/Button';
 import Alert, { ErrorApi } from '../components/Alert';
-import { PATRONES, reglas, validar } from '../utils/validacion';
+import { reglas, validadores, validar } from '../utils/validacion';
 
 const ESQUEMA = {
-  correo: [reglas.requerido('Escribe tu correo'), reglas.patron(PATRONES.correo, 'Correo inválido')],
-  password: [reglas.requerido('Escribe tu contraseña')],
+  // En el login solo se revisa el formato (el dominio se revisa al registrarse), igual que la app móvil
+  correo: [validadores.correoFormato()],
+  password: [reglas.requerido('La contraseña es obligatoria')],
 };
 
 export default function LoginPage() {
@@ -45,7 +46,7 @@ export default function LoginPage() {
       {location.state?.registrado && <Alert tipo="exito">Cuenta creada. Ya puedes iniciar sesión.</Alert>}
       <ErrorApi error={error} />
       <form onSubmit={enviar} noValidate className="formulario">
-        <Field label="Correo electrónico" name="correo" type="email" autoComplete="email" value={valores.correo} onChange={cambiar} error={errores.correo} />
+        <Field label="Correo electrónico" name="correo" type="email" inputMode="email" autoComplete="email" autoFocus maxLength={100} value={valores.correo} onChange={cambiar} error={errores.correo} />
         <Field label="Contraseña" name="password" type="password" autoComplete="current-password" value={valores.password} onChange={cambiar} error={errores.password} />
         <Button type="submit" bloque cargando={enviando}>Entrar</Button>
       </form>

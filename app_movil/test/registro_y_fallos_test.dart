@@ -71,11 +71,15 @@ void main() {
       expect(Validators.texto('123', max: 80), 'Debe incluir letras');
     });
 
-    test('nombres: mínimo 2, máximo 50; segundo nombre opcional', () {
-      expect(Validators.name('Li', campo: 'El nombre'), isNull);
+    test('nombres: mínimo 3, máximo 50; segundo nombre opcional pero con mínimo 3 si se escribe', () {
+      expect(Validators.name('Ana', campo: 'El nombre'), isNull);
+      expect(Validators.name('Li', campo: 'El nombre'), 'Mínimo 3 caracteres');
       expect(Validators.name('L', campo: 'El nombre'), isNotNull);
+      expect(Validators.name('A' * 50, campo: 'El nombre'), isNull);
       expect(Validators.name('A' * 51, campo: 'El nombre'), isNotNull);
       expect(Validators.name('', optional: true), isNull);
+      expect(Validators.name('Lu', optional: true), 'Mínimo 3 caracteres');
+      expect(Validators.name('Luis', optional: true), isNull);
     });
 
     test('los catálogos pasan sus propias validaciones', () {

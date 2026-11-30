@@ -17,6 +17,11 @@ import { ayudaReferencia, etiquetaReferencia, limpiarMonto, limpiarReferencia, v
 import { tarjetaParaApi, validarTarjeta } from '../utils/tarjeta';
 import { tarjetasApi } from '../api/tarjetasApi';
 import FormularioTarjeta, { TARJETA_VACIA, descripcionTarjeta } from '../components/FormularioTarjeta';
+import Modal from '../components/Modal';
+import ComprobanteFallo from '../components/ComprobanteFallo';
+import { generarUpc, horaLocalIso } from '../utils/upc';
+import { esPagoNoProcesado, falloDesdeError } from '../utils/comprobanteFallo';
+import { operacionesLocales } from '../utils/operacionesLocales';
 
 const VIGENCIA_VALIDACION_MS = 10 * 60 * 1000;
 const PASOS = ['Referencia', 'Pago con tarjeta', 'Comprobante'];
@@ -50,6 +55,12 @@ export default function PayPage() {
   // Datos de la tarjeta: solo en memoria durante el pago (no se guardan en el navegador ni en el servidor)
   const [tarjeta, setTarjeta] = useState(TARJETA_VACIA);
   const llaveIdempotencia = useRef(null);
+  // UPC de la operación y hora local del primer envío: se generan una vez y se reutilizan en los reintentos
+  const upcOperacion = useRef(null);
+  const envioOperacion = useRef(null);
+  const [envioResultado, setEnvioResultado] = useState(null);
+  const [fallo, setFallo] = useState(null); // comprobante de "Pago no procesado"
+  const [confirmando, setConfirmando] = useState(false);
   // Tarjetas guardadas (solo marca, terminación y vencimiento) y la que se eligió para este pago
   const { datos: tarjetasGuardadas, cargando: cargandoTarjetas, recargar: recargarTarjetas } = useAsync(() => tarjetasApi.listar().catch(() => []), []);
   const [seleccion, setSeleccion] = useState(null); // token de una tarjeta guardada o NUEVA
@@ -122,6 +133,8 @@ export default function PayPage() {
       setValidacion({ ...v, venceEn: Date.now() + VIGENCIA_VALIDACION_MS });
       if (producto.montoVariable && v.montoAdeudo) setMonto(String(v.montoAdeudo));
       llaveIdempotencia.current = nuevaIdempotencyKey();
+      upcOperacion.current = generarUpc();
+      envioOperacion.current = null;
       setPaso(1);
     } catch (err) {
       setErrorValidacion(err);
@@ -130,13 +143,38 @@ export default function PayPage() {
     }
   };
 
-  const pagar = async () => {
+  const descripcionMedio = () => {
+    if (usarNueva) {
+      const d = (tarjeta.numero ?? '').replace(/\D/g, '');
+      return `tu tarjeta de débito •••• ${d.slice(-4)}`;
+    }
+    const t = usables.find((x) => x.id === seleccion);
+    return t ? `tu tarjeta ${descripcionTarjeta(t)}` : 'tu tarjeta de débito';
+  };
+
+  /** Valida y pide confirmación explícita antes de cobrar (igual que la app móvil). */
+  const pedirConfirmacion = () => {
     const errMonto = validarMonto();
     const errTarjeta = usarNueva ? validarTarjeta(tarjeta) : (/^\d{3}$/.test(cvvGuardada) ? {} : { cvvGuardada: 'Escribe los 3 dígitos del reverso' });
     setErrores({ monto: errMonto, ...errTarjeta });
-    if (errMonto || Object.keys(errTarjeta).length) return;
+    if (errMonto || Object.keys(errTarjeta).length) {
+      requestAnimationFrame(() => document.querySelector('.pago [aria-invalid="true"]')?.focus());
+      return;
+    }
+    if (!perfil?.numeroCuenta) {
+      setErrorPago({ message: 'No se encontró tu número de cuenta. Cierra sesión y vuelve a entrar.' });
+      return;
+    }
+    setConfirmando(true);
+  };
+
+  const pagar = async () => {
+    setConfirmando(false);
     setPagando(true);
     setErrorPago(null);
+    // Hora local del primer envío: es la que se imprime en el comprobante
+    envioOperacion.current ??= { upc: upcOperacion.current ?? generarUpc(), fechaEnvio: horaLocalIso(new Date()) };
+    const envio = envioOperacion.current;
     try {
       const pago = await pagosApi.pagar(
         {
@@ -151,7 +189,11 @@ export default function PayPage() {
             : { tarjetaGuardadaId: seleccion, cvv: cvvGuardada }),
         },
         llaveIdempotencia.current,
+        { upc: envio.upc, horaLocal: envio.fechaEnvio },
       );
+      const envioFinal = pago.folio ? { ...envio, folio: pago.folio } : envio;
+      operacionesLocales.guardar(envioFinal);
+      setEnvioResultado(envioFinal);
       setResultado(pago);
       setPaso(2);
       setTarjeta(TARJETA_VACIA);
@@ -159,7 +201,18 @@ export default function PayPage() {
       if (usarNueva && guardarTarjeta) recargarTarjetas();
       llaveIdempotencia.current = null;
     } catch (err) {
-      // Error de red: se conserva la misma llave para que "Reintentar" no cobre dos veces.
+      // Error de red: se conserva la misma llave (y el mismo UPC) para que "Reintentar" no cobre dos veces.
+      if (esPagoNoProcesado(err)) {
+        // El servicio no procesó el pago y no hay folio: comprobante con el motivo, el código y el UPC enviado
+        operacionesLocales.guardar(envio);
+        setFallo(falloDesdeError(err, { producto, referenciaEnmascarada: validacion.referencia, monto: montoFinal, envio }));
+        setTarjeta(TARJETA_VACIA);
+        setCvvGuardada('');
+        llaveIdempotencia.current = null;
+        setPaso(2);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
       setErrorPago(err);
       if (err?.status === 404 && !usarNueva) {
         setSeleccion(null);
@@ -189,6 +242,8 @@ export default function PayPage() {
     setSeleccion(null);
     recargarTarjetas();
     setResultado(null);
+    setFallo(null);
+    setEnvioResultado(null);
     setErrorPago(null);
     setErrorValidacion(null);
   };
@@ -303,13 +358,40 @@ export default function PayPage() {
             <Button variante="secundario" onClick={reiniciar} disabled={pagando}>Cambiar referencia</Button>
             {vencida
               ? <Button onClick={reiniciar}>Validar de nuevo</Button>
-              : <Button onClick={pagar} cargando={pagando} disabled={!validacion.validacionId}>{pagando ? 'Procesando pago…' : errorPago?.esDeRed ? 'Reintentar pago' : `Pagar ${montoFinal > 0 ? formatoMoneda(montoFinal) : ''}`}</Button>}
+              : <Button onClick={errorPago?.esDeRed ? pagar : pedirConfirmacion} cargando={pagando} disabled={!validacion.validacionId}>{pagando ? 'Procesando pago…' : errorPago?.esDeRed ? 'Reintentar pago' : `Pagar ${montoFinal > 0 ? formatoMoneda(montoFinal) : ''}`}</Button>}
+          </div>
+          {pagando && <p className="texto-chico texto-suave texto-centro" role="status">Procesando con Gestopago, no cierres esta página…</p>}
+          <Modal abierto={confirmando} titulo="¿Confirmas el pago?" onCerrar={() => setConfirmando(false)}
+            pie={(
+              <div className="acciones" style={{ marginTop: 0 }}>
+                <Button variante="secundario" onClick={() => setConfirmando(false)}>Cancelar</Button>
+                <Button onClick={pagar} autoFocus>Sí, pagar</Button>
+              </div>
+            )}>
+            <p>
+              Se cargarán <strong>{formatoMoneda(montoFinal)}</strong> a {descripcionMedio()}, de contado, para pagar{' '}
+              <strong>{validacion.producto || producto.nombre}</strong> (referencia {validacion.referencia}).
+            </p>
+          </Modal>
+        </div>
+      )}
+
+      {paso === 2 && fallo && (
+        <div className="pago-no-procesado">
+          <div className="tarjeta comprobante">
+            <div className="resultado-icono resultado-error" aria-hidden>✕</div>
+            <h2>El pago no se procesó</h2>
+          </div>
+          <ComprobanteFallo fallo={fallo} />
+          <div className="acciones no-imprimir">
+            <Button variante="secundario" onClick={() => navigate('/historial')}>Ver historial</Button>
+            <Button onClick={() => navigate('/')}>Volver al catálogo</Button>
           </div>
         </div>
       )}
 
       {paso === 2 && resultado && (
-        <PaymentResult pago={resultado}>
+        <PaymentResult pago={resultado} envio={envioResultado} producto={producto}>
           {errorPago && <ErrorApi error={errorPago} />}
           <div className="acciones">
             {resultado.resultado === 'PENDIENTE' && <Button variante="secundario" onClick={consultarEstado} cargando={consultando}>Consultar estado</Button>}
