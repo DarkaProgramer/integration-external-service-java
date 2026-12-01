@@ -29,22 +29,22 @@ function VistaPrevia({ tarjeta }) {
   );
 }
 
-export default function FormularioTarjeta({ tarjeta, errores = {}, onChange, autoFocus = false }) {
+export default function FormularioTarjeta({ tarjeta, errores = {}, onChange, onTocar, autoFocus = false }) {
   const m = marca(tarjeta.numero);
   return (
     <div className="formulario tarjeta-pago">
       <VistaPrevia tarjeta={tarjeta} />
-      <Field label={`Número de tarjeta${m && m !== 'AMEX' ? ` · ${m}` : ''}`} value={tarjeta.numero} autoFocus={autoFocus}
+      <Field label={`Número de tarjeta${m && m !== 'AMEX' ? ` · ${m}` : ''}`} name="numero" onBlur={() => onTocar?.('numero')} value={tarjeta.numero} autoFocus={autoFocus}
         inputMode="numeric" autoComplete="cc-number" placeholder="0000 0000 0000 0000" maxLength={19}
         onChange={(e) => onChange('numero', formatearNumero(e.target.value))} error={errores.numero}
         ayuda="Solo tarjetas de débito Visa o Mastercard" />
-      <Field label="Nombre del titular" value={tarjeta.titular} autoComplete="cc-name" placeholder="Como aparece en la tarjeta"
+      <Field label="Nombre del titular" name="titular" onBlur={() => onTocar?.('titular')} value={tarjeta.titular} autoComplete="cc-name" placeholder="Como aparece en la tarjeta"
         maxLength={MAXIMO_TITULAR} onChange={(e) => onChange('titular', limpiarTitular(e.target.value))} error={errores.titular}
         ayuda="Solo letras, como aparece en la tarjeta" />
       <div className="rejilla-2">
-        <Field label="Vencimiento" value={tarjeta.vencimiento} inputMode="numeric" autoComplete="cc-exp" placeholder="MM/AA" maxLength={5}
+        <Field label="Vencimiento" name="vencimiento" onBlur={() => onTocar?.('vencimiento')} value={tarjeta.vencimiento} inputMode="numeric" autoComplete="cc-exp" placeholder="MM/AA" maxLength={5}
           onChange={(e) => onChange('vencimiento', formatearVencimiento(e.target.value))} error={errores.vencimiento} />
-        <Field label="CVV" type="password" value={tarjeta.cvv} inputMode="numeric" autoComplete="cc-csc" placeholder="123" maxLength={3}
+        <Field label="CVV" name="cvv" onBlur={() => onTocar?.('cvv')} type="password" value={tarjeta.cvv} inputMode="numeric" autoComplete="cc-csc" placeholder="123" maxLength={3}
           onChange={(e) => onChange('cvv', e.target.value.replace(/\D/g, '').slice(0, 3))} error={errores.cvv} />
       </div>
       <details className="tarjetas-prueba">

@@ -15,6 +15,8 @@ class SelectorConOtro extends StatefulWidget {
     this.enabled = true,
     this.hint,
     this.cargando = false,
+    this.fieldKey,
+    this.focusNode,
   });
 
   final TextEditingController controller;
@@ -25,6 +27,10 @@ class SelectorConOtro extends StatefulWidget {
   final bool enabled;
   final String? hint;
   final bool cargando;
+
+  /// Para validar "de uno en uno" desde la pantalla (marcar y enfocar solo el primer campo inválido).
+  final GlobalKey<FormFieldState<String>>? fieldKey;
+  final FocusNode? focusNode;
 
   @override
   State<SelectorConOtro> createState() => _SelectorConOtroState();
@@ -76,6 +82,8 @@ class _SelectorConOtroState extends State<SelectorConOtro> {
             enabled: widget.enabled,
             validator: widget.validator,
             onChanged: widget.onChanged,
+            fieldKey: widget.fieldKey,
+            focusNode: widget.focusNode,
             textCapitalization: TextCapitalization.words,
           ),
           if (widget.opciones.isNotEmpty)
@@ -102,6 +110,8 @@ class _SelectorConOtroState extends State<SelectorConOtro> {
       onTap: widget.enabled ? _abrirLista : null,
       suffix: const Icon(Icons.arrow_drop_down),
       validator: widget.validator,
+      fieldKey: widget.fieldKey,
+      focusNode: widget.focusNode,
     );
   }
 }

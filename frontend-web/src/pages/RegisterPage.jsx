@@ -11,6 +11,8 @@ import { codigosPostalesApi } from '../api/codigosPostalesApi';
 import Button from '../components/Button';
 import Alert, { ErrorApi } from '../components/Alert';
 import { fechaMaximaNacimiento, validadores as r, validar } from '../utils/validacion';
+import { primerInvalido } from '../utils/validacionEnVivo';
+import { useValidacionEnVivo } from '../hooks/useValidacionEnVivo';
 import { ENTIDADES, calcularCurp, calcularRfc } from '../utils/identidadMx';
 import { revisarCorreo, revisarFormato, sugerir } from '../utils/correoDominio';
 import { EMPRESAS, ESTADOS_CIVILES, NACIONALIDADES, OCUPACIONES, RANGOS_INGRESO, rangoPorId } from '../data/catalogosRegistro';
@@ -96,6 +98,10 @@ const DOMICILIO = ['calle', 'numeroExterior', 'numeroInterior', 'colonia', 'muni
 const DATOS_CLAVES = new Set(['nombre', 'segundoNombre', 'apellidoPaterno', 'apellidoMaterno', 'fechaNacimiento', 'sexo', 'entidad']);
 const SOLO_DIGITOS = new Set(['telefonoMovil', 'telefonoAlternativo', 'codigoPostal']);
 
+/** Todas las reglas juntas: los errores se calculan en vivo y solo se muestran en los campos tocados. */
+const ESQUEMA_TOTAL = Object.assign({}, ...PASOS.map((p) => p.esquema));
+const validarTodo = (valores) => validar(valores, ESQUEMA_TOTAL);
+
 const nombresDe = (v) => `${v.nombre} ${v.segundoNombre}`.trim();
 
 /** Recalcula CURP y RFC (los que no se capturaron a mano), igual que la app móvil. */
@@ -135,7 +141,9 @@ export default function RegisterPage() {
   const [paso, setPaso] = useState(0);
   const [v, setV] = useState(INICIAL);
   const [manual, setManual] = useState({ curp: false, rfc: false });
-  const [errores, setErrores] = useState({});
+  const { errores: erroresVivos, todos: erroresTodos, tocar } = useValidacionEnVivo(v, validarTodo);
+  const [errorCorreoMx, setErrorCorreoMx] = useState(null); // dominio inexistente o sin MX (se revisa al salir del campo)
+  const revisionCorreo = useRef(0);
   const [aviso, setAviso] = useState(null); // mensaje general bajo el formulario
   const [error, setError] = useState(null); // ApiError del registro
   const [enviando, setEnviando] = useState(false);
@@ -145,7 +153,8 @@ export default function RegisterPage() {
   const [colonias, setColonias] = useState([]);
   const [avisoCp, setAvisoCp] = useState(null);
   const [buscandoCp, setBuscandoCp] = useState(false);
-  const [enfocarError, setEnfocarError] = useState(0);
+  const [enfocar, setEnfocar] = useState(null); // {campo} a enfocar tras validar
+  const errores = { ...erroresVivos, correo: erroresVivos.correo ?? errorCorreoMx ?? undefined };
 
   // Catálogo de estados y municipios de México: se descarga al llegar al paso del domicilio.
   useEffect(() => {
@@ -162,10 +171,13 @@ export default function RegisterPage() {
     formRef.current?.querySelector('input:not([disabled]), select:not([disabled])')?.focus();
   }, [paso]);
 
-  // Después de validar: el foco va al primer campo con error.
+  // Después de validar: el foco va al campo con error (de uno en uno) y se desplaza hasta él.
   useLayoutEffect(() => {
-    if (enfocarError) formRef.current?.querySelector('[aria-invalid="true"]')?.focus();
-  }, [enfocarError]);
+    if (!enfocar) return;
+    const el = formRef.current?.querySelector(`[name="${enfocar.campo}"]`);
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el?.focus({ preventScroll: true });
+  }, [enfocar]);
 
   const esMexico = ubicacionesApi.esMexico(v.pais);
   const opcionesEstado = useMemo(() => (esMexico && estadosMx ? estadosMx.map((e) => e.nombre) : []), [esMexico, estadosMx]);
@@ -173,10 +185,6 @@ export default function RegisterPage() {
     () => (esMexico && estadosMx ? estadosMx.find((e) => e.nombre === v.estado)?.municipios ?? [] : []),
     [esMexico, estadosMx, v.estado],
   );
-
-  const quitarError = (name) => {
-    if (errores[name]) setErrores((er) => ({ ...er, [name]: undefined }));
-  };
 
   // Al cambiar de país se limpian estado, municipio y colonia; al cambiar de estado, el municipio.
   const DEPENDIENTES = { pais: ['estado', 'municipio', 'colonia'], estado: ['municipio'] };
@@ -188,7 +196,8 @@ export default function RegisterPage() {
       return nuevo;
     });
     if (name === 'pais') setColonias([]);
-    quitarError(name);
+    if (name === 'correo') setErrorCorreoMx(null);
+    tocar(name);
   };
 
   const cambiar = (e) => {
@@ -208,7 +217,6 @@ export default function RegisterPage() {
     const nuevoManual = { ...manual, [clave]: false };
     setManual(nuevoManual);
     setV((prev) => conClaves(prev, nuevoManual));
-    quitarError(clave);
   };
 
   async function buscarCp(cp) {
@@ -238,30 +246,45 @@ export default function RegisterPage() {
       const colonia = info.colonias.includes(prev.colonia) ? prev.colonia : info.colonias.length === 1 ? info.colonias[0] : '';
       return { ...prev, estado: info.estado, municipio: info.municipio, colonia };
     });
-    setErrores((er) => ({ ...er, estado: undefined, municipio: undefined, colonia: undefined }));
   }
 
   const campo = (name, label, props = {}) => (
-    <Field label={label} name={name} value={v[name]} onChange={cambiar} error={errores[name]} {...props} />
+    <Field label={label} name={name} value={v[name]} onChange={cambiar} onBlur={() => salir(name)} error={errores[name]} {...props} />
   );
 
+  /** Al salir de un campo se marca como tocado; el correo además revisa su dominio (MX) una sola vez, sin bloquear. */
+  async function salir(name) {
+    tocar(name);
+    if (name !== 'correo' || erroresTodos.correo) return;
+    const correo = v.correo.trim();
+    const turno = ++revisionCorreo.current;
+    setRevisandoCorreo(true);
+    const res = await revisarCorreo(correo);
+    if (turno !== revisionCorreo.current) return; // ya escribió otra cosa
+    setRevisandoCorreo(false);
+    setErrorCorreoMx(res.valido ? null : res.mensaje);
+  }
+
   async function validarPaso(i) {
-    const errs = validar(v, PASOS[i].esquema);
-    setErrores(errs);
-    if (Object.keys(errs).length) {
-      setAviso('Revisa los campos marcados en rojo.');
-      setEnfocarError((n) => n + 1);
+    // De uno en uno: solo se marca el primer campo inválido del paso (en el orden en que aparecen)
+    const campo = primerInvalido(erroresTodos, Object.keys(PASOS[i].esquema));
+    if (campo) {
+      tocar(campo);
+      setAviso('Revisa el campo marcado en rojo.');
+      setEnfocar({ campo });
       return false;
     }
     if (i === 1) {
       // El dominio del correo debe existir y recibir correo (si no hay internet, no se bloquea)
+      const turno = ++revisionCorreo.current;
       setRevisandoCorreo(true);
       const res = await revisarCorreo(v.correo.trim());
-      setRevisandoCorreo(false);
+      if (turno === revisionCorreo.current) setRevisandoCorreo(false);
       if (!res.valido) {
-        setErrores({ correo: res.mensaje });
+        setErrorCorreoMx(res.mensaje);
+        tocar('correo');
         setAviso(res.mensaje);
-        setEnfocarError((n) => n + 1);
+        setEnfocar({ campo: 'correo' });
         return false;
       }
     }
@@ -354,7 +377,7 @@ export default function RegisterPage() {
               children: (<><option value="">Selecciona…</option>{Object.entries(ENTIDADES).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</>),
             })}
             <SelectorConOtro label="Nacionalidad *" name="nacionalidad" value={v.nacionalidad} opciones={NACIONALIDADES}
-              onChange={cambiarValor} error={errores.nacionalidad} placeholder="Escribe tu nacionalidad" maxLength={50} contador />
+              onChange={cambiarValor} onBlur={(e) => salir(e.target.name)} error={errores.nacionalidad} placeholder="Escribe tu nacionalidad" maxLength={50} contador />
             {campo('estadoCivil', 'Estado civil *', {
               as: 'select',
               className: 'col-completa',
@@ -395,7 +418,7 @@ export default function RegisterPage() {
         {paso === 2 && (
           <div className="rejilla-2">
             <SelectorConOtro label="País *" name="pais" value={v.pais} opciones={ubicacionesApi.paises()} className="col-completa"
-              onChange={cambiarValor} error={errores.pais} placeholder="Escribe el país" maxLength={50} autoComplete="country-name" />
+              onChange={cambiarValor} onBlur={(e) => salir(e.target.name)} error={errores.pais} placeholder="Escribe el país" maxLength={50} autoComplete="country-name" />
             {campo('codigoPostal', 'Código postal *', {
               inputMode: 'numeric', maxLength: 5, autoComplete: 'postal-code', className: 'col-completa',
               ayuda: buscandoCp ? 'Buscando el código postal…' : esMexico ? 'Al escribirlo llenamos estado, municipio y colonias' : undefined,
@@ -403,14 +426,14 @@ export default function RegisterPage() {
             })}
             {avisoCp && <div className="col-completa"><Alert tipo="aviso">{avisoCp}</Alert></div>}
             <SelectorConOtro key={`estado-${esMexico}-${opcionesEstado.length}`} label="Estado *" name="estado" value={v.estado}
-              opciones={opcionesEstado} onChange={cambiarValor} error={errores.estado} maxLength={100}
+              opciones={opcionesEstado} onChange={cambiarValor} onBlur={(e) => salir(e.target.name)} error={errores.estado} maxLength={100}
               cargando={esMexico && estadosMx === null} placeholder="Escribe el estado o provincia" />
             <SelectorConOtro key={`municipio-${v.estado}-${opcionesMunicipio.length}`} label="Municipio o alcaldía *" name="municipio"
-              value={v.municipio} opciones={opcionesMunicipio} onChange={cambiarValor} error={errores.municipio} maxLength={100}
+              value={v.municipio} opciones={opcionesMunicipio} onChange={cambiarValor} onBlur={(e) => salir(e.target.name)} error={errores.municipio} maxLength={100}
               cargando={esMexico && estadosMx === null} disabled={esMexico && !v.estado && Boolean(estadosMx?.length)}
               placeholder={esMexico && !v.estado ? 'Primero elige el estado' : 'Escribe el municipio o ciudad'} />
             <SelectorConOtro key={`colonia-${colonias.length}-${v.codigoPostal}`} label="Colonia *" name="colonia" value={v.colonia}
-              opciones={colonias} onChange={cambiarValor} error={errores.colonia} maxLength={100} contador className="col-completa"
+              opciones={colonias} onChange={cambiarValor} onBlur={(e) => salir(e.target.name)} error={errores.colonia} maxLength={100} contador className="col-completa"
               placeholder={esMexico && colonias.length === 0 ? 'Escribe el código postal para ver las colonias' : 'Escribe la colonia'} />
             {campo('calle', 'Calle *', { className: 'col-completa', autoComplete: 'address-line1', maxLength: 100, contador: true })}
             {campo('numeroExterior', 'Número exterior *', { maxLength: 20 })}
@@ -420,9 +443,9 @@ export default function RegisterPage() {
         {paso === 3 && (
           <div className="rejilla-2">
             <SelectorConOtro label="Ocupación o profesión *" name="ocupacion" value={v.ocupacion} opciones={OCUPACIONES} className="col-completa"
-              onChange={cambiarValor} error={errores.ocupacion} placeholder="Escribe tu ocupación" maxLength={60} contador />
+              onChange={cambiarValor} onBlur={(e) => salir(e.target.name)} error={errores.ocupacion} placeholder="Escribe tu ocupación" maxLength={60} contador />
             <SelectorConOtro label="Empresa *" name="empresa" value={v.empresa} opciones={EMPRESAS} className="col-completa"
-              onChange={cambiarValor} error={errores.empresa} placeholder="Escribe el nombre de la empresa" maxLength={80} contador
+              onChange={cambiarValor} onBlur={(e) => salir(e.target.name)} error={errores.empresa} placeholder="Escribe el nombre de la empresa" maxLength={80} contador
               autoComplete="organization" />
             {campo('rango', 'Ingreso mensual *', {
               as: 'select',

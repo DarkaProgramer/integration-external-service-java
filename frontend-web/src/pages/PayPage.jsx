@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { catalogoApi } from '../api/catalogoApi';
 import { pagosApi } from '../api/pagosApi';
@@ -22,10 +22,23 @@ import ComprobanteFallo from '../components/ComprobanteFallo';
 import { generarUpc, horaLocalIso } from '../utils/upc';
 import { esPagoNoProcesado, falloDesdeError } from '../utils/comprobanteFallo';
 import { operacionesLocales } from '../utils/operacionesLocales';
+import { primerInvalido } from '../utils/validacionEnVivo';
+import { useValidacionEnVivo } from '../hooks/useValidacionEnVivo';
 
 const VIGENCIA_VALIDACION_MS = 10 * 60 * 1000;
 const PASOS = ['Referencia', 'Pago con tarjeta', 'Comprobante'];
 const NUEVA = 'nueva';
+
+/** Monto variable: mismas reglas que antes (mínimo, máximo y 2 decimales); si hay adeudo o precio fijo, no aplica. */
+function errorMonto(monto, producto, adeudo) {
+  if (adeudo != null || !producto.montoVariable) return null;
+  const n = Number(monto);
+  if (!monto || !(n > 0)) return 'Escribe el monto a pagar';
+  if (producto.montoMinimo && n < producto.montoMinimo) return `El monto mínimo es ${formatoMoneda(producto.montoMinimo)}`;
+  if (producto.montoMaximo && n > producto.montoMaximo) return `El monto máximo es ${formatoMoneda(producto.montoMaximo)}`;
+  if (!/^\d+(\.\d{1,2})?$/.test(String(monto))) return 'Máximo dos decimales';
+  return null;
+}
 
 function mensajeValidacion(error) {
   if (error?.status === 503) {
@@ -43,7 +56,6 @@ export default function PayPage() {
   const [paso, setPaso] = useState(0);
   const [referencia, setReferencia] = useState('');
   const [monto, setMonto] = useState('');
-  const [errores, setErrores] = useState({});
   const [validacion, setValidacion] = useState(null); // {validacionId, referencia, precio, montoAdeudo, venceEn}
   const [validando, setValidando] = useState(false);
   const [errorValidacion, setErrorValidacion] = useState(null);
@@ -67,6 +79,28 @@ export default function PayPage() {
   const [cvvGuardada, setCvvGuardada] = useState('');
   const [guardarTarjeta, setGuardarTarjeta] = useState(true);
   const usables = (tarjetasGuardadas ?? []).filter((t) => !t.vencida);
+  const idsUsables = usables.map((t) => t.id).join(',');
+
+  // Validación en vivo y de uno en uno (igual que la app): cada campo muestra su error al tocarlo y se quita al corregirlo
+  const valoresForm = useMemo(() => ({ ...tarjeta, referencia, monto, cvvGuardada }), [tarjeta, referencia, monto, cvvGuardada]);
+  const validarTodo = useCallback((vals) => {
+    if (!producto) return {};
+    const errs = {};
+    const errRef = validarReferencia(vals.referencia, producto.referencia);
+    if (errRef) errs.referencia = errRef;
+    const errMonto = errorMonto(vals.monto, producto, validacion?.montoAdeudo ? Number(validacion.montoAdeudo) : null);
+    if (errMonto) errs.monto = errMonto;
+    const nueva = seleccion === NUEVA || !idsUsables.split(',').includes(seleccion);
+    if (nueva) Object.assign(errs, validarTarjeta(vals));
+    else if (!/^\d{3}$/.test(vals.cvvGuardada)) errs.cvvGuardada = 'Escribe los 3 dígitos del reverso';
+    return errs;
+  }, [producto, validacion, seleccion, idsUsables]);
+  const { errores, todos, tocar, reiniciar: reiniciarValidacion } = useValidacionEnVivo(valoresForm, validarTodo);
+  const enfocarCampo = (campo) => requestAnimationFrame(() => {
+    const el = document.querySelector(`.pago [name="${campo}"]`);
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el?.focus({ preventScroll: true });
+  });
 
   // Si tiene tarjetas guardadas se propone la más reciente; si no, el formulario de tarjeta nueva.
   useEffect(() => {
@@ -95,37 +129,22 @@ export default function PayPage() {
   const elegir = (id) => {
     setSeleccion(id);
     setCvvGuardada('');
-    setErrores({});
+    reiniciarValidacion();
     setErrorPago(null);
   };
   const cambiarTarjeta = (campo, valor) => {
     setTarjeta((t) => ({ ...t, [campo]: valor }));
-    if (errores[campo]) setErrores((er) => ({ ...er, [campo]: undefined }));
+    tocar(campo);
   };
   const vencida = validacion && restante <= 0 && paso === 1;
 
-  const validarFormulario = () => {
-    const errs = {};
-    const errRef = validarReferencia(referencia, producto.referencia);
-    if (errRef) errs.referencia = errRef;
-    return errs;
-  };
-
-  const validarMonto = () => {
-    if (adeudo != null || !producto.montoVariable) return null;
-    const n = Number(monto);
-    if (!monto || !(n > 0)) return 'Escribe el monto a pagar';
-    if (producto.montoMinimo && n < producto.montoMinimo) return `El monto mínimo es ${formatoMoneda(producto.montoMinimo)}`;
-    if (producto.montoMaximo && n > producto.montoMaximo) return `El monto máximo es ${formatoMoneda(producto.montoMaximo)}`;
-    if (!/^\d+(\.\d{1,2})?$/.test(String(monto))) return 'Máximo dos decimales';
-    return null;
-  };
-
   const validar = async (e) => {
     e.preventDefault();
-    const errs = validarFormulario();
-    setErrores(errs);
-    if (Object.keys(errs).length) return;
+    if (todos.referencia) {
+      tocar('referencia');
+      enfocarCampo('referencia');
+      return;
+    }
     setValidando(true);
     setErrorValidacion(null);
     try {
@@ -154,11 +173,12 @@ export default function PayPage() {
 
   /** Valida y pide confirmación explícita antes de cobrar (igual que la app móvil). */
   const pedirConfirmacion = () => {
-    const errMonto = validarMonto();
-    const errTarjeta = usarNueva ? validarTarjeta(tarjeta) : (/^\d{3}$/.test(cvvGuardada) ? {} : { cvvGuardada: 'Escribe los 3 dígitos del reverso' });
-    setErrores({ monto: errMonto, ...errTarjeta });
-    if (errMonto || Object.keys(errTarjeta).length) {
-      requestAnimationFrame(() => document.querySelector('.pago [aria-invalid="true"]')?.focus());
+    // De uno en uno: se marca y enfoca solo el primer campo con error, en el orden en que aparecen
+    const orden = ['monto', ...(usarNueva ? ['numero', 'titular', 'vencimiento', 'cvv'] : ['cvvGuardada'])];
+    const campo = primerInvalido(todos, orden);
+    if (campo) {
+      tocar(campo);
+      enfocarCampo(campo);
       return;
     }
     if (!perfil?.numeroCuenta) {
@@ -246,6 +266,7 @@ export default function PayPage() {
     setEnvioResultado(null);
     setErrorPago(null);
     setErrorValidacion(null);
+    reiniciarValidacion();
   };
 
   const regla = producto.referencia;
@@ -273,7 +294,8 @@ export default function PayPage() {
           <Field label={etiquetaReferencia(regla)} value={referencia} autoFocus autoComplete="off"
             inputMode={regla?.soloDigitos ? 'numeric' : 'text'} maxLength={regla?.longitudMaxima || 40}
             placeholder={regla?.ejemplo ? `Ej. ${regla.ejemplo}` : undefined}
-            onChange={(e) => { setReferencia(limpiarReferencia(e.target.value, regla)); setErrores({}); setErrorValidacion(null); }}
+            name="referencia" onBlur={() => tocar('referencia')}
+            onChange={(e) => { setReferencia(limpiarReferencia(e.target.value, regla)); tocar('referencia'); setErrorValidacion(null); }}
             error={errores.referencia} ayuda={ayudaRef} />
           {errorValidacion && (
             <Alert tipo="error" titulo={errorValidacion.status === 503 ? 'Validación no disponible' : 'No se pudo validar la referencia'}>
@@ -291,7 +313,7 @@ export default function PayPage() {
           <Alert tipo="exito">Referencia validada. {vencida ? '' : `Tienes ${Math.floor(restante / 60000)}:${String(Math.floor(restante / 1000) % 60).padStart(2, '0')} min para pagar.`}</Alert>
           {producto.montoVariable && adeudo == null && (
             <Field label="Monto a pagar (MXN)" inputMode="decimal" value={monto} maxLength={10} placeholder="0.00"
-              onChange={(e) => setMonto(limpiarMonto(e.target.value))} error={errores.monto}
+              name="monto" onBlur={() => tocar('monto')} onChange={(e) => { setMonto(limpiarMonto(e.target.value)); tocar('monto'); }} error={errores.monto}
               ayuda={validacion.montoAdeudo ? `Adeudo reportado: ${formatoMoneda(validacion.montoAdeudo)}` : undefined} />
           )}
           <DetailList
@@ -334,13 +356,14 @@ export default function PayPage() {
               {!usarNueva && (
                 <Field className="cvv-guardada" label="CVV" type="password" value={cvvGuardada} inputMode="numeric" autoComplete="cc-csc"
                   placeholder="123" maxLength={3} autoFocus error={errores.cvvGuardada}
-                  onChange={(e) => { setCvvGuardada(e.target.value.replace(/\D/g, '').slice(0, 3)); setErrores((er) => ({ ...er, cvvGuardada: undefined })); }}
+                  name="cvvGuardada" onBlur={() => tocar('cvvGuardada')}
+                  onChange={(e) => { setCvvGuardada(e.target.value.replace(/\D/g, '').slice(0, 3)); tocar('cvvGuardada'); }}
                   ayuda="Por seguridad se pide en cada pago" />
               )}
               {usarNueva && (
                 <>
                   {usables.length === 0 && <p className="texto-suave texto-chico">No tienes tarjetas guardadas. Agrega tu tarjeta de débito para pagar.</p>}
-                  <FormularioTarjeta tarjeta={tarjeta} errores={errores} onChange={cambiarTarjeta} />
+                  <FormularioTarjeta tarjeta={tarjeta} errores={errores} onChange={cambiarTarjeta} onTocar={tocar} />
                   <label className="check-guardar">
                     <input type="checkbox" checked={guardarTarjeta} onChange={(e) => setGuardarTarjeta(e.target.checked)} />
                     Guardar esta tarjeta para mis próximos pagos

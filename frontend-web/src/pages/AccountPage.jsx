@@ -12,12 +12,17 @@ import { tarjetasApi } from '../api/tarjetasApi';
 import { tarjetaParaApi, validarTarjeta } from '../utils/tarjeta';
 import Modal from '../components/Modal';
 import FormularioTarjeta, { TARJETA_VACIA, descripcionTarjeta } from '../components/FormularioTarjeta';
+import { primerInvalido } from '../utils/validacionEnVivo';
+import { useValidacionEnVivo } from '../hooks/useValidacionEnVivo';
+
+const ORDEN_TARJETA = ['numero', 'titular', 'vencimiento', 'cvv'];
 
 function MisTarjetas() {
   const { datos: tarjetas, cargando, error, recargar } = useAsync(() => tarjetasApi.listar(), []);
   const [agregando, setAgregando] = useState(false);
   const [nueva, setNueva] = useState(TARJETA_VACIA);
-  const [errores, setErrores] = useState({});
+  // Validación en vivo y de uno en uno, igual que en el pago y en la app
+  const { errores, todos, tocar, reiniciar } = useValidacionEnVivo(nueva, validarTarjeta);
   const [guardando, setGuardando] = useState(false);
   const [errorAccion, setErrorAccion] = useState(null);
   const [eliminando, setEliminando] = useState(null);
@@ -26,18 +31,21 @@ function MisTarjetas() {
   const cerrarModal = () => {
     setAgregando(false);
     setNueva(TARJETA_VACIA);
-    setErrores({});
+    reiniciar();
     setErrorAccion(null);
   };
   const cambiar = (campo, valor) => {
     setNueva((t) => ({ ...t, [campo]: valor }));
-    if (errores[campo]) setErrores((er) => ({ ...er, [campo]: undefined }));
+    tocar(campo);
   };
   const guardar = async (e) => {
     e?.preventDefault();
-    const errs = validarTarjeta(nueva);
-    setErrores(errs);
-    if (Object.keys(errs).length) return;
+    const campo = primerInvalido(todos, ORDEN_TARJETA);
+    if (campo) {
+      tocar(campo);
+      document.querySelector(`.modal [name="${campo}"]`)?.focus();
+      return;
+    }
     setGuardando(true);
     setErrorAccion(null);
     try {
@@ -90,7 +98,7 @@ function MisTarjetas() {
       <Modal abierto={agregando} titulo="Agregar tarjeta de débito" onCerrar={cerrarModal}
         pie={<><Button variante="secundario" onClick={cerrarModal} disabled={guardando}>Cancelar</Button><Button onClick={guardar} cargando={guardando}>Guardar tarjeta</Button></>}>
         <form onSubmit={guardar} noValidate>
-          <FormularioTarjeta tarjeta={nueva} errores={errores} onChange={cambiar} autoFocus />
+          <FormularioTarjeta tarjeta={nueva} errores={errores} onChange={cambiar} onTocar={tocar} autoFocus />
           <p className="texto-chico texto-suave">🔒 El CVV solo se usa para verificar la tarjeta y no se guarda. Te lo pediremos en cada pago.</p>
           <ErrorApi error={errorAccion} />
           <button type="submit" hidden aria-hidden />

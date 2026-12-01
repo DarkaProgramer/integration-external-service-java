@@ -1,6 +1,33 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validadores as v, fechaMaximaNacimiento } from '../src/utils/validacion.js';
+import { validadores as v, fechaMaximaNacimiento, validar } from '../src/utils/validacion.js';
+import { erroresVisibles, primerInvalido, tocarCampos } from '../src/utils/validacionEnVivo.js';
+
+test('validación en vivo y de uno en uno: solo el campo tocado, un mensaje por campo', () => {
+  const esquema = { nombre: [v.nombre('El nombre')], apellidoPaterno: [v.nombre('El apellido paterno')], segundoNombre: [v.nombre('x', { opcional: true })] };
+  const orden = Object.keys(esquema);
+  let tocados = new Set();
+  let valores = { nombre: '', apellidoPaterno: '', segundoNombre: '' };
+  // Nada tocado: ningún campo en rojo
+  assert.deepEqual(erroresVisibles(validar(valores, esquema), tocados), {});
+  // "Siguiente" con todo vacío: solo el primer campo inválido
+  const primero = primerInvalido(validar(valores, esquema), orden);
+  assert.equal(primero, 'nombre');
+  tocados = tocarCampos(tocados, [primero]);
+  assert.deepEqual(erroresVisibles(validar(valores, esquema), tocados), { nombre: 'El nombre es obligatorio' });
+  // Escribe "E": error en vivo; "Emma": se quita
+  valores = { ...valores, nombre: 'E' };
+  assert.deepEqual(erroresVisibles(validar(valores, esquema), tocados), { nombre: 'Mínimo 3 caracteres' });
+  valores = { ...valores, nombre: 'Emma' };
+  assert.deepEqual(erroresVisibles(validar(valores, esquema), tocados), {});
+  // Siguiente otra vez: ahora el apellido paterno
+  const siguiente = primerInvalido(validar(valores, esquema), orden);
+  assert.equal(siguiente, 'apellidoPaterno');
+  tocados = tocarCampos(tocados, [siguiente]);
+  assert.deepEqual(erroresVisibles(validar(valores, esquema), tocados), { apellidoPaterno: 'El apellido paterno es obligatorio' });
+  // Tocar algo ya tocado no crea un conjunto nuevo
+  assert.equal(tocarCampos(tocados, ['nombre']), tocados);
+});
 import { revisarFormato } from '../src/utils/correoDominio.js';
 import { ESTADOS_CIVILES, EMPRESAS, NACIONALIDADES, OCUPACIONES, RANGOS_INGRESO, rangoPorId } from '../src/data/catalogosRegistro.js';
 

@@ -6,6 +6,7 @@ import '../../core/utils/validators.dart';
 import '../../state/auth_controller.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/common.dart';
+import '../widgets/validar_uno_a_uno.dart';
 import '../widgets/state_views.dart';
 import 'registro_screen.dart';
 
@@ -32,7 +33,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _entrar() async {
     FocusScope.of(context).unfocus();
-    if (!_form.currentState!.validate()) return;
+    if (!validarDeUnoEnUno(_form)) return;
     setState(() {
       _enviando = true;
       _error = null;

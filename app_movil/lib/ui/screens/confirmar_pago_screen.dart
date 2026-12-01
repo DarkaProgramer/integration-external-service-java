@@ -17,6 +17,7 @@ import '../../state/auth_controller.dart';
 import '../../state/historial_controller.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/common.dart';
+import '../widgets/validar_uno_a_uno.dart';
 import '../widgets/formulario_tarjeta.dart';
 import '../widgets/proveedor_logo.dart';
 import '../widgets/state_views.dart';
@@ -108,7 +109,7 @@ class _ConfirmarPagoScreenState extends State<ConfirmarPagoScreen> {
       });
 
   Future<void> _confirmarYPagar() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!validarDeUnoEnUno(_formKey)) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

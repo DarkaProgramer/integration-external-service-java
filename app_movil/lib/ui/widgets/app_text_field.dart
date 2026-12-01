@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 /// Campo de texto con el estilo de la app.
-class AppTextField extends StatelessWidget {
+///
+/// Validación en vivo (igual que la web): el error aparece en cuanto el usuario escribe en el campo o sale de él, y
+/// desaparece en cuanto el valor es válido. Los campos que no se han tocado se quedan sin marcar.
+/// [fieldKey] y [focusNode] permiten que la pantalla valide "de uno en uno" (solo el primer campo inválido).
+class AppTextField extends StatefulWidget {
   const AppTextField({
     super.key,
     required this.controller,
@@ -24,6 +28,8 @@ class AppTextField extends StatelessWidget {
     this.enabled = true,
     this.readOnly = false,
     this.onTap,
+    this.fieldKey,
+    this.focusNode,
   });
 
   final TextEditingController controller;
@@ -45,36 +51,80 @@ class AppTextField extends StatelessWidget {
   final bool enabled;
   final bool readOnly;
   final VoidCallback? onTap;
+  final GlobalKey<FormFieldState<String>>? fieldKey;
+  final FocusNode? focusNode;
+
+  @override
+  State<AppTextField> createState() => _AppTextFieldState();
+}
+
+class _AppTextFieldState extends State<AppTextField> {
+  GlobalKey<FormFieldState<String>>? _keyPropia;
+  FocusNode? _focoPropio;
+
+  GlobalKey<FormFieldState<String>> get _key => widget.fieldKey ?? (_keyPropia ??= GlobalKey<FormFieldState<String>>());
+  FocusNode get _foco => widget.focusNode ?? (_focoPropio ??= FocusNode());
+
+  @override
+  void initState() {
+    super.initState();
+    _foco.addListener(_alCambiarFoco);
+  }
+
+  @override
+  void didUpdateWidget(AppTextField old) {
+    super.didUpdateWidget(old);
+    if (old.focusNode != widget.focusNode) {
+      (old.focusNode ?? _focoPropio)?.removeListener(_alCambiarFoco);
+      _foco.addListener(_alCambiarFoco);
+    }
+  }
+
+  @override
+  void dispose() {
+    _foco.removeListener(_alCambiarFoco);
+    _focoPropio?.dispose();
+    super.dispose();
+  }
+
+  /// Al salir del campo se valida (cuenta como "tocado"). Los de solo lectura (listas) se validan al elegir.
+  void _alCambiarFoco() {
+    if (!_foco.hasFocus && !widget.readOnly && widget.enabled && mounted) {
+      _key.currentState?.validate();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: TextFormField(
-        controller: controller,
-        validator: validator,
-        keyboardType: keyboardType,
-        textInputAction: textInputAction,
-        obscureText: obscure,
-        inputFormatters: inputFormatters,
-        textCapitalization: textCapitalization,
-        autofillHints: autofillHints,
-        maxLength: maxLength,
-        onChanged: onChanged,
-        onFieldSubmitted: onSubmitted,
-        enabled: enabled,
-        readOnly: readOnly,
-        onTap: onTap,
+        key: _key,
+        focusNode: _foco,
+        controller: widget.controller,
+        validator: widget.validator,
+        keyboardType: widget.keyboardType,
+        textInputAction: widget.textInputAction,
+        obscureText: widget.obscure,
+        inputFormatters: widget.inputFormatters,
+        textCapitalization: widget.textCapitalization,
+        autofillHints: widget.autofillHints,
+        maxLength: widget.maxLength,
+        onChanged: widget.onChanged,
+        onFieldSubmitted: widget.onSubmitted,
+        enabled: widget.enabled,
+        readOnly: widget.readOnly,
+        onTap: widget.onTap,
         autovalidateMode: AutovalidateMode.onUserInteraction,
         decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
-          helperText: helper,
+          labelText: widget.label,
+          hintText: widget.hint,
+          helperText: widget.helper,
           helperMaxLines: 2,
           errorMaxLines: 3,
           counterText: '',
-          suffixIcon: suffix,
-          prefixIcon: prefixIcon == null ? null : Icon(prefixIcon),
+          suffixIcon: widget.suffix,
+          prefixIcon: widget.prefixIcon == null ? null : Icon(widget.prefixIcon),
         ),
       ),
     );
@@ -92,6 +142,8 @@ class PasswordField extends StatefulWidget {
     this.textInputAction = TextInputAction.done,
     this.onSubmitted,
     this.autofillHints = const [AutofillHints.password],
+    this.fieldKey,
+    this.focusNode,
   });
 
   final TextEditingController controller;
@@ -101,6 +153,8 @@ class PasswordField extends StatefulWidget {
   final TextInputAction textInputAction;
   final ValueChanged<String>? onSubmitted;
   final Iterable<String> autofillHints;
+  final GlobalKey<FormFieldState<String>>? fieldKey;
+  final FocusNode? focusNode;
 
   @override
   State<PasswordField> createState() => _PasswordFieldState();
@@ -122,6 +176,8 @@ class _PasswordFieldState extends State<PasswordField> {
       onSubmitted: widget.onSubmitted,
       autofillHints: widget.autofillHints,
       maxLength: 72,
+      fieldKey: widget.fieldKey,
+      focusNode: widget.focusNode,
       suffix: IconButton(
         tooltip: _oculta ? 'Mostrar contraseña' : 'Ocultar contraseña',
         icon: Icon(_oculta ? Icons.visibility_outlined : Icons.visibility_off_outlined),

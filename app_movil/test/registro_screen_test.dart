@@ -39,4 +39,51 @@ void main() {
     await tester.pump();
     expect(find.text('GODE561231GR8'), findsNothing);
   });
+
+  testWidgets('validación en vivo y de uno en uno', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final api = ApiClient(baseUrl: 'http://localhost');
+    final auth = AuthController(AuthRepository(api, TokenStorage()), api)..status = AuthStatus.unauthenticated;
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: auth,
+      child: MaterialApp(theme: ThemeData(splashFactory: InkRipple.splashFactory), home: const RegistroScreen()),
+    ));
+    await tester.pumpAndSettle();
+
+    Future<void> siguiente() async {
+      final boton = find.widgetWithText(FilledButton, 'Siguiente');
+      await tester.ensureVisible(boton);
+      await tester.pumpAndSettle();
+      await tester.tap(boton);
+      await tester.pumpAndSettle();
+    }
+
+    // Nada tocado: ningún campo en rojo
+    expect(find.text('El nombre es obligatorio'), findsNothing);
+
+    // Siguiente con el paso vacío: solo el primer campo inválido
+    await siguiente();
+    expect(find.text('El nombre es obligatorio'), findsOneWidget);
+    expect(find.text('El apellido paterno es obligatorio'), findsNothing);
+    expect(find.text('El apellido materno es obligatorio'), findsNothing);
+    expect(find.text('Elige una opción'), findsNothing);
+    expect(find.text('Revisa el campo marcado en rojo.'), findsOneWidget);
+
+    // En vivo: "E" → mínimo 3; "Emma" → sin error
+    final nombre = find.widgetWithText(TextFormField, 'Nombre *');
+    await tester.enterText(nombre, 'E');
+    await tester.pump();
+    expect(find.text('Mínimo 3 caracteres'), findsOneWidget);
+    await tester.enterText(nombre, 'Emma');
+    await tester.pump();
+    expect(find.text('Mínimo 3 caracteres'), findsNothing);
+    expect(find.text('El nombre es obligatorio'), findsNothing);
+
+    // Siguiente otra vez: ahora el apellido paterno, y solo ese
+    await siguiente();
+    expect(find.text('El apellido paterno es obligatorio'), findsOneWidget);
+    expect(find.text('El apellido materno es obligatorio'), findsNothing);
+  });
 }

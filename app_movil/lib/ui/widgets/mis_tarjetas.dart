@@ -5,6 +5,7 @@ import '../../core/network/api_exception.dart';
 import '../../data/models/tarjeta.dart';
 import '../../data/repositories/tarjetas_repository.dart';
 import 'common.dart';
+import 'validar_uno_a_uno.dart';
 import 'formulario_tarjeta.dart';
 import 'state_views.dart';
 
@@ -126,7 +127,7 @@ class _AgregarTarjetaSheetState extends State<_AgregarTarjetaSheet> {
   }
 
   Future<void> _guardar() async {
-    if (!(_form.currentState?.validate() ?? false)) return;
+    if (!validarDeUnoEnUno(_form)) return;
     setState(() {
       _guardando = true;
       _error = null;

@@ -64,7 +64,13 @@ export default function EnviarComprobanteCorreo({ asunto, cuerpo, nombreArchivo 
           </p>
           <Field label="Correo de destino" type="email" inputMode="email" autoComplete="email" autoFocus maxLength={100}
             value={correo} error={error}
-            onChange={(ev) => { setCorreo(ev.target.value); setError(null); setSugerencia(sugerir(ev.target.value.trim())); }} />
+            onBlur={() => setError(validarCorreo(correo.trim()))}
+            onChange={(ev) => {
+              // En vivo: el error aparece al escribir y se quita en cuanto el correo es válido
+              setCorreo(ev.target.value);
+              setError(validarCorreo(ev.target.value.trim()));
+              setSugerencia(sugerir(ev.target.value.trim()));
+            }} />
           {sugerencia && (
             <button type="button" className="btn-texto btn-enlace" onClick={() => { setCorreo(sugerencia); setSugerencia(null); }}>
               ¿Quisiste decir {sugerencia}?

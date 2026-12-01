@@ -23,7 +23,15 @@ void main() {
     await tester.tap(find.text('Iniciar sesión'));
     await tester.pump();
 
+    // De uno en uno: primero solo el correo; al corregirlo, la contraseña
     expect(find.text('El correo es obligatorio'), findsOneWidget);
+    expect(find.text('La contraseña es obligatoria'), findsNothing);
+
+    await tester.enterText(find.byType(TextFormField).first, 'ana@gmail.com');
+    await tester.pump();
+    expect(find.text('El correo es obligatorio'), findsNothing);
+    await tester.tap(find.text('Iniciar sesión'));
+    await tester.pump();
     expect(find.text('La contraseña es obligatoria'), findsOneWidget);
   });
 }

@@ -48,8 +48,24 @@ class _RegistroScreenState extends State<RegistroScreen> {
     _Paso('Contraseña', Icons.lock_outline, {'password'}),
   ];
 
+  /// Campos de cada paso en el orden en que aparecen: al tocar "Siguiente" se marca solo el primero inválido
+  /// ("de uno en uno"); los demás se quedan sin marcar hasta que el usuario llega a ellos.
+  static const _orden = [
+    ['nombre', 'segundoNombre', 'apellidoPaterno', 'apellidoMaterno', 'fecha', 'sexo', 'entidad', 'nacionalidad',
+      'estadoCivil', 'curp', 'rfc'],
+    ['correo', 'telefonoMovil', 'telefonoAlternativo'],
+    ['pais', 'codigoPostal', 'estado', 'municipio', 'colonia', 'calle', 'numeroExterior', 'numeroInterior'],
+    ['ocupacion', 'empresa', 'rango'],
+    ['password', 'password2'],
+  ];
+
   final _forms = List.generate(_pasos.length, (_) => GlobalKey<FormState>());
   final _c = <String, TextEditingController>{};
+  final _llaves = <String, GlobalKey<FormFieldState<String>>>{};
+  final _focos = <String, FocusNode>{};
+
+  GlobalKey<FormFieldState<String>> k(String campo) => _llaves.putIfAbsent(campo, GlobalKey<FormFieldState<String>>.new);
+  FocusNode f(String campo) => _focos.putIfAbsent(campo, FocusNode.new);
   int _paso = 0;
   DateTime? _fechaNacimiento;
   String? _sexo;
@@ -100,6 +116,9 @@ class _RegistroScreenState extends State<RegistroScreen> {
   void dispose() {
     for (final ctrl in _c.values) {
       ctrl.dispose();
+    }
+    for (final foco in _focos.values) {
+      foco.dispose();
     }
     super.dispose();
   }
@@ -212,9 +231,26 @@ class _RegistroScreenState extends State<RegistroScreen> {
 
   Future<bool> _validarPaso(int i) async {
     FocusScope.of(context).unfocus();
-    final ok = _forms[i].currentState?.validate() ?? false;
-    if (!ok) {
-      setState(() => _error = 'Revisa los campos marcados en rojo.');
+    // De uno en uno: solo se marca (y se enfoca) el primer campo inválido del paso, en el orden en que aparecen
+    String? primero;
+    for (final campo in _orden[i]) {
+      final estado = _llaves[campo]?.currentState;
+      if (estado != null && !estado.isValid) {
+        primero = campo;
+        break;
+      }
+    }
+    if (primero != null) {
+      _llaves[primero]!.currentState!.validate();
+      setState(() => _error = 'Revisa el campo marcado en rojo.');
+      final ctx = _llaves[primero]!.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx, alignment: 0.3, duration: const Duration(milliseconds: 250));
+      }
+      // Los campos de lista y la fecha se abren al tocarlos: solo se desplaza hasta ellos
+      if (!const {'fecha', 'sexo', 'entidad', 'estadoCivil', 'rango'}.contains(primero)) {
+        _focos[primero]?.requestFocus();
+      }
       return false;
     }
     if (i == 1) {
@@ -230,8 +266,9 @@ class _RegistroScreenState extends State<RegistroScreen> {
         _errorCorreo = r.valido ? null : r.mensaje;
       });
       if (!r.valido) {
-        _forms[1].currentState?.validate();
+        _llaves['correo']?.currentState?.validate();
         setState(() => _error = r.mensaje);
+        _focos['correo']?.requestFocus();
         return false;
       }
     }
@@ -335,16 +372,21 @@ class _RegistroScreenState extends State<RegistroScreen> {
             : Column(children: [a, b]),
       );
 
-  Widget _dropdown<T>({
+  Widget _dropdown({
+    required String campo,
     required String label,
-    required T? value,
-    required List<DropdownMenuItem<T>> items,
-    required ValueChanged<T?> onChanged,
+    required String? value,
+    required List<DropdownMenuItem<String>> items,
+    required ValueChanged<String?> onChanged,
     String? helper,
   }) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 12),
-        child: DropdownButtonFormField<T>(
+        child: DropdownButtonFormField<String>(
+          key: k(campo),
+          focusNode: f(campo),
+          // En vivo: al elegir una opción el error se quita (no hay que esperar a "Siguiente")
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           value: value,
           isExpanded: true,
           decoration: InputDecoration(labelText: label, helperText: helper, helperMaxLines: 2),
@@ -420,14 +462,14 @@ class _RegistroScreenState extends State<RegistroScreen> {
       children: [
         _par(
           AppTextField(
-              controller: c('nombre'),
+              controller: c('nombre'), fieldKey: k('nombre'), focusNode: f('nombre'),
               label: 'Nombre *',
               maxLength: 50,
               textCapitalization: TextCapitalization.words,
               onChanged: _datoPersonalCambio,
               validator: (v) => Validators.name(v, campo: 'El nombre')),
           AppTextField(
-              controller: c('segundoNombre'),
+              controller: c('segundoNombre'), fieldKey: k('segundoNombre'), focusNode: f('segundoNombre'),
               label: 'Segundo nombre (opcional)',
               maxLength: 50,
               textCapitalization: TextCapitalization.words,
@@ -436,14 +478,14 @@ class _RegistroScreenState extends State<RegistroScreen> {
         ),
         _par(
           AppTextField(
-              controller: c('apellidoPaterno'),
+              controller: c('apellidoPaterno'), fieldKey: k('apellidoPaterno'), focusNode: f('apellidoPaterno'),
               label: 'Apellido paterno *',
               maxLength: 50,
               textCapitalization: TextCapitalization.words,
               onChanged: _datoPersonalCambio,
               validator: (v) => Validators.name(v, campo: 'El apellido paterno')),
           AppTextField(
-              controller: c('apellidoMaterno'),
+              controller: c('apellidoMaterno'), fieldKey: k('apellidoMaterno'), focusNode: f('apellidoMaterno'),
               label: 'Apellido materno *',
               maxLength: 50,
               textCapitalization: TextCapitalization.words,
@@ -452,14 +494,15 @@ class _RegistroScreenState extends State<RegistroScreen> {
         ),
         _par(
           AppTextField(
-            controller: c('fecha'),
+            controller: c('fecha'), fieldKey: k('fecha'), focusNode: f('fecha'),
             label: 'Fecha de nacimiento *',
             prefixIcon: Icons.cake_outlined,
             readOnly: true,
             onTap: _elegirFecha,
             validator: (_) => _fechaNacimiento == null ? 'Elige tu fecha de nacimiento' : null,
           ),
-          _dropdown<String>(
+          _dropdown(
+            campo: 'sexo',
             label: 'Sexo *',
             value: _sexo,
             items: const [
@@ -473,7 +516,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
           ),
         ),
         _par(
-          _dropdown<String>(
+          _dropdown(
+            campo: 'entidad',
             label: 'Lugar de nacimiento *',
             helper: 'Se usa para calcular tu CURP',
             value: _entidad,
@@ -486,7 +530,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
             }),
           ),
           SelectorConOtro(
-            controller: c('nacionalidad'),
+            controller: c('nacionalidad'), fieldKey: k('nacionalidad'), focusNode: f('nacionalidad'),
             label: 'Nacionalidad *',
             opciones: CatalogosRegistro.nacionalidades,
             hint: 'Escribe tu nacionalidad',
@@ -494,7 +538,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
             onChanged: (_) => setState(() {}),
           ),
         ),
-        _dropdown<String>(
+        _dropdown(
+          campo: 'estadoCivil',
           label: 'Estado civil *',
           value: _estadoCivil,
           items: CatalogosRegistro.estadosCiviles.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
@@ -502,7 +547,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
         ),
         _par(
           AppTextField(
-              controller: c('curp'),
+              controller: c('curp'), fieldKey: k('curp'), focusNode: f('curp'),
               label: 'CURP *',
               maxLength: 18,
               inputFormatters: mayus,
@@ -516,7 +561,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
               suffix: _botonRecalcular(_curpManual, () => _curpManual = false),
               validator: Validators.curp),
           AppTextField(
-              controller: c('rfc'),
+              controller: c('rfc'), fieldKey: k('rfc'), focusNode: f('rfc'),
               label: 'RFC *',
               maxLength: 13,
               inputFormatters: mayus,
@@ -544,7 +589,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppTextField(
-            controller: c('correo'),
+            controller: c('correo'), fieldKey: k('correo'), focusNode: f('correo'),
             label: 'Correo electrónico *',
             prefixIcon: Icons.mail_outline,
             keyboardType: TextInputType.emailAddress,
@@ -574,14 +619,14 @@ class _RegistroScreenState extends State<RegistroScreen> {
           ),
         _par(
           AppTextField(
-              controller: c('telefonoMovil'),
+              controller: c('telefonoMovil'), fieldKey: k('telefonoMovil'), focusNode: f('telefonoMovil'),
               label: 'Teléfono móvil *',
               keyboardType: TextInputType.phone,
               maxLength: 10,
               inputFormatters: digitos,
               validator: (v) => Validators.phone(v)),
           AppTextField(
-              controller: c('telefonoAlternativo'),
+              controller: c('telefonoAlternativo'), fieldKey: k('telefonoAlternativo'), focusNode: f('telefonoAlternativo'),
               label: 'Teléfono alternativo (opcional)',
               keyboardType: TextInputType.phone,
               maxLength: 10,
@@ -598,7 +643,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SelectorConOtro(
-          controller: c('pais'),
+          controller: c('pais'), fieldKey: k('pais'), focusNode: f('pais'),
           label: 'País *',
           opciones: _paises,
           hint: 'Escribe el país',
@@ -611,7 +656,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
           }),
         ),
         AppTextField(
-          controller: c('codigoPostal'),
+          controller: c('codigoPostal'), fieldKey: k('codigoPostal'), focusNode: f('codigoPostal'),
           label: 'Código postal *',
           keyboardType: TextInputType.number,
           maxLength: 5,
@@ -628,7 +673,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
         _par(
           SelectorConOtro(
             key: ValueKey('estado-$_esMexico-${_opcionesEstado.length}'),
-            controller: c('estado'),
+            controller: c('estado'), fieldKey: k('estado'), focusNode: f('estado'),
             label: 'Estado *',
             opciones: _opcionesEstado,
             cargando: _esMexico && _estadosMx == null,
@@ -638,7 +683,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
           ),
           SelectorConOtro(
             key: ValueKey('municipio-${c('estado').text}-${_opcionesMunicipio.length}'),
-            controller: c('municipio'),
+            controller: c('municipio'), fieldKey: k('municipio'), focusNode: f('municipio'),
             label: 'Municipio o alcaldía *',
             opciones: _opcionesMunicipio,
             cargando: _esMexico && _estadosMx == null,
@@ -650,7 +695,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
         ),
         SelectorConOtro(
           key: ValueKey('colonia-${_colonias.length}-${c('codigoPostal').text}'),
-          controller: c('colonia'),
+          controller: c('colonia'), fieldKey: k('colonia'), focusNode: f('colonia'),
           label: 'Colonia *',
           opciones: _colonias,
           hint: _esMexico && _colonias.isEmpty ? 'Escribe el código postal para ver las colonias' : 'Escribe la colonia',
@@ -658,19 +703,19 @@ class _RegistroScreenState extends State<RegistroScreen> {
           onChanged: (_) => setState(() {}),
         ),
         AppTextField(
-            controller: c('calle'),
+            controller: c('calle'), fieldKey: k('calle'), focusNode: f('calle'),
             label: 'Calle *',
             maxLength: 100,
             textCapitalization: TextCapitalization.words,
             validator: (v) => Validators.texto(v, max: 100, campo: 'La calle')),
         _par(
           AppTextField(
-              controller: c('numeroExterior'),
+              controller: c('numeroExterior'), fieldKey: k('numeroExterior'), focusNode: f('numeroExterior'),
               label: 'Número exterior *',
               maxLength: 20,
               validator: (v) => Validators.maxLength(v, 20, campo: 'El número exterior')),
           AppTextField(
-              controller: c('numeroInterior'),
+              controller: c('numeroInterior'), fieldKey: k('numeroInterior'), focusNode: f('numeroInterior'),
               label: 'Número interior (opcional)',
               maxLength: 20,
               validator: (v) => Validators.maxLength(v, 20, optional: true)),
@@ -684,7 +729,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SelectorConOtro(
-          controller: c('ocupacion'),
+          controller: c('ocupacion'), fieldKey: k('ocupacion'), focusNode: f('ocupacion'),
           label: 'Ocupación o profesión *',
           opciones: CatalogosRegistro.ocupaciones,
           hint: 'Escribe tu ocupación',
@@ -692,14 +737,15 @@ class _RegistroScreenState extends State<RegistroScreen> {
           onChanged: (_) => setState(() {}),
         ),
         SelectorConOtro(
-          controller: c('empresa'),
+          controller: c('empresa'), fieldKey: k('empresa'), focusNode: f('empresa'),
           label: 'Empresa *',
           opciones: CatalogosRegistro.empresas,
           hint: 'Escribe el nombre de la empresa',
           validator: (v) => Validators.texto(v, max: 80, campo: 'La empresa'),
           onChanged: (_) => setState(() {}),
         ),
-        _dropdown<String>(
+        _dropdown(
+          campo: 'rango',
           label: 'Ingreso mensual *',
           helper: 'Elige el rango de tu ingreso mensual neto',
           value: _rango,
@@ -718,14 +764,14 @@ class _RegistroScreenState extends State<RegistroScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PasswordField(
-          controller: c('password'),
+          controller: c('password'), fieldKey: k('password'), focusNode: f('password'),
           helper: 'De 8 a 72 caracteres, con al menos una letra y un número',
           validator: Validators.newPassword,
           textInputAction: TextInputAction.next,
           autofillHints: const [AutofillHints.newPassword],
         ),
         PasswordField(
-          controller: c('password2'),
+          controller: c('password2'), fieldKey: k('password2'), focusNode: f('password2'),
           label: 'Confirmar contraseña',
           validator: (v) => v != c('password').text ? 'Las contraseñas no coinciden' : null,
           autofillHints: const [AutofillHints.newPassword],
