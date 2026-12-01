@@ -86,4 +86,43 @@ void main() {
     expect(find.text('El apellido paterno es obligatorio'), findsOneWidget);
     expect(find.text('El apellido materno es obligatorio'), findsNothing);
   });
+
+  testWidgets('nacionalidad extranjera: CURP/RFC opcionales, sin lugar de nacimiento y con leyenda', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final api = ApiClient(baseUrl: 'http://localhost');
+    final auth = AuthController(AuthRepository(api, TokenStorage()), api)..status = AuthStatus.unauthenticated;
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: auth,
+      child: MaterialApp(theme: ThemeData(splashFactory: InkRipple.splashFactory), home: const RegistroScreen()),
+    ));
+    await tester.pumpAndSettle();
+
+    // Mexicana (predeterminada): se pide el lugar de nacimiento y la CURP es obligatoria
+    expect(find.text('Lugar de nacimiento *'), findsOneWidget);
+    expect(find.text('CURP *'), findsOneWidget);
+    expect(find.textContaining('Si eres extranjero'), findsNothing);
+
+    // Elige "Estadounidense" en la lista de nacionalidades
+    final nacionalidad = find.widgetWithText(TextFormField, 'Nacionalidad *');
+    await tester.ensureVisible(nacionalidad);
+    await tester.tap(nacionalidad);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Estadounidense').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lugar de nacimiento *'), findsNothing);
+    expect(find.text('CURP (opcional)'), findsOneWidget);
+    expect(find.text('RFC (opcional)'), findsOneWidget);
+    expect(find.textContaining('Si eres extranjero, la CURP y el RFC son opcionales'), findsOneWidget);
+    expect(find.text('Opcional para extranjeros'), findsNWidgets(2));
+
+    // Con nombre, apellidos y fecha no se calcula el RFC
+    await tester.enterText(find.widgetWithText(TextFormField, 'Nombre *'), 'Emma');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Apellido paterno *'), 'Gómez');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Apellido materno *'), 'Díaz');
+    await tester.pump();
+    expect(find.text('GODE561231GR8'), findsNothing);
+  });
 }

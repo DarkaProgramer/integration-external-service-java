@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import '../../core/utils/extranjero.dart';
+
 /// Estado de México con sus municipios o alcaldías (claves y nombres de INEGI).
 class EstadoMx {
   const EstadoMx(this.nombre, this.municipios);
@@ -20,7 +22,8 @@ class UbicacionesRepository {
   List<String>? _paises;
   List<EstadoMx>? _estados;
 
-  static bool esMexico(String? pais) => (pais ?? '').trim().toLowerCase() == mexico.toLowerCase();
+  /// "México", "mexico" o "MEXICO" (igual que la web y el backend).
+  static bool esMexico(String? pais) => Extranjero.esPaisMexico(pais);
 
   /// Países en español, con México primero.
   Future<List<String>> paises() async =>

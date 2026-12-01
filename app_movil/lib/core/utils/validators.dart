@@ -83,6 +83,11 @@ class Validators {
     return _cp.hasMatch(v!.trim()) ? null : 'Deben ser 5 dígitos';
   }
 
+
+  /// CURP/RFC de una persona extranjera: opcionales, pero si se escriben deben tener el formato mexicano.
+  static String? curpOpcional(String? v) => (v == null || v.trim().isEmpty) ? null : curp(v);
+  static String? rfcOpcional(String? v) => (v == null || v.trim().isEmpty) ? null : rfc(v);
+
   static String? maxLength(String? v, int max, {bool optional = false, String campo = 'Este campo'}) {
     if (optional && (v == null || v.trim().isEmpty)) return null;
     final r = required(v, campo);

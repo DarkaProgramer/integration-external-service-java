@@ -46,10 +46,12 @@ public class ClienteServiceImpl implements ClienteService {
     public ClienteResponseDto registrar(ClienteRegistroRequestDto dto) {
         validarMayorDeEdad(dto.getFechaNacimiento());
 
-        if (clienteRepository.existsByCurp(dto.getCurp())) {
+        // CURP y RFC son opcionales para extranjeros: sin ellos no hay duplicado que revisar
+        // (existsByCurp(null) buscaría "curp IS NULL" y rechazaría al segundo extranjero)
+        if (dto.getCurp() != null && clienteRepository.existsByCurp(dto.getCurp())) {
             throw new ClienteYaRegistradoException("Ya existe un cliente registrado con la CURP: " + dto.getCurp());
         }
-        if (clienteRepository.existsByRfc(dto.getRfc())) {
+        if (dto.getRfc() != null && clienteRepository.existsByRfc(dto.getRfc())) {
             throw new ClienteYaRegistradoException("Ya existe un cliente registrado con el RFC: " + dto.getRfc());
         }
         if (clienteRepository.existsByCorreo(dto.getCorreo())) {

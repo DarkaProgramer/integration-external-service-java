@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/utils/correo_dominio.dart';
+import '../../core/utils/extranjero.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/identidad_mx.dart';
 import '../../core/utils/validators.dart';
@@ -51,10 +52,10 @@ class _RegistroScreenState extends State<RegistroScreen> {
   /// Campos de cada paso en el orden en que aparecen: al tocar "Siguiente" se marca solo el primero inválido
   /// ("de uno en uno"); los demás se quedan sin marcar hasta que el usuario llega a ellos.
   static const _orden = [
-    ['nombre', 'segundoNombre', 'apellidoPaterno', 'apellidoMaterno', 'fecha', 'sexo', 'entidad', 'nacionalidad',
+    ['nombre', 'segundoNombre', 'apellidoPaterno', 'apellidoMaterno', 'fecha', 'sexo', 'nacionalidad', 'entidad',
       'estadoCivil', 'curp', 'rfc'],
     ['correo', 'telefonoMovil', 'telefonoAlternativo'],
-    ['pais', 'codigoPostal', 'estado', 'municipio', 'colonia', 'calle', 'numeroExterior', 'numeroInterior'],
+    ['codigoPostal', 'estado', 'municipio', 'colonia', 'calle', 'numeroExterior', 'numeroInterior'],
     ['ocupacion', 'empresa', 'rango'],
     ['password', 'password2'],
   ];
@@ -85,7 +86,6 @@ class _RegistroScreenState extends State<RegistroScreen> {
   final _ubicaciones = UbicacionesRepository();
   final _codigosPostales = CodigosPostalesRepository();
   final _dominio = CorreoDominio();
-  List<String> _paises = const [];
   List<EstadoMx>? _estadosMx;
   List<String> _colonias = const [];
   String? _avisoCp;
@@ -108,7 +108,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
   void initState() {
     super.initState();
     c('nacionalidad').text = 'Mexicana';
-    c('pais').text = 'México';
+    // El domicilio siempre es de México (no se elige el país)
+    c('pais').text = UbicacionesRepository.mexico;
     _cargarUbicaciones();
   }
 
@@ -125,14 +126,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
 
   Future<void> _cargarUbicaciones() async {
     try {
-      final p = await _ubicaciones.paises();
       final e = await _ubicaciones.estadosDeMexico();
-      if (mounted) {
-        setState(() {
-          _paises = p;
-          _estadosMx = e;
-        });
-      }
+      if (mounted) setState(() => _estadosMx = e);
     } catch (_) {
       if (mounted) setState(() => _estadosMx = const []);
     }
@@ -142,7 +137,17 @@ class _RegistroScreenState extends State<RegistroScreen> {
 
   String get _nombres => '${c('nombre').text} ${c('segundoNombre').text}'.trim();
 
+  /// Nacionalidad mexicana: CURP y RFC obligatorios y calculados. Extranjero: opcionales (ver [Extranjero]).
+  bool get _mexicana => Extranjero.esNacionalidadMexicana(c('nacionalidad').text);
+
   void _recalcularClaves() {
+    if (!_mexicana) {
+      // Extranjero: se borran los valores calculados (lo escrito a mano se conserva) y no se pide el lugar de nacimiento
+      if (!_curpManual) c('curp').clear();
+      if (!_rfcManual) c('rfc').clear();
+      _entidad = null;
+      return;
+    }
     final f = _fechaNacimiento;
     if (f == null || c('nombre').text.trim().length < 2 || c('apellidoPaterno').text.trim().length < 2) return;
     if (!_rfcManual) {
@@ -515,69 +520,82 @@ class _RegistroScreenState extends State<RegistroScreen> {
             }),
           ),
         ),
+        // La nacionalidad va antes del lugar de nacimiento: para extranjeros no se pide (CURP y RFC son opcionales)
         _par(
-          _dropdown(
-            campo: 'entidad',
-            label: 'Lugar de nacimiento *',
-            helper: 'Se usa para calcular tu CURP',
-            value: _entidad,
-            items: [
-              for (final e in IdentidadMx.entidades.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
-            ],
-            onChanged: (v) => setState(() {
-              _entidad = v;
-              _recalcularClaves();
-            }),
-          ),
           SelectorConOtro(
             controller: c('nacionalidad'), fieldKey: k('nacionalidad'), focusNode: f('nacionalidad'),
             label: 'Nacionalidad *',
             opciones: CatalogosRegistro.nacionalidades,
             hint: 'Escribe tu nacionalidad',
             validator: (v) => Validators.texto(v, max: 50, campo: 'La nacionalidad'),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(_recalcularClaves),
           ),
+          _mexicana ? _dropdownEntidad() : _dropdownEstadoCivil(),
         ),
-        _dropdown(
-          campo: 'estadoCivil',
-          label: 'Estado civil *',
-          value: _estadoCivil,
-          items: CatalogosRegistro.estadosCiviles.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-          onChanged: (v) => setState(() => _estadoCivil = v),
-        ),
+        if (_mexicana) _dropdownEstadoCivil(),
+        if (!_mexicana) ...[
+          const MessageBanner(kind: BannerKind.info, message: Extranjero.leyendaNacionalidad),
+          const SizedBox(height: 12),
+        ],
         _par(
           AppTextField(
               controller: c('curp'), fieldKey: k('curp'), focusNode: f('curp'),
-              label: 'CURP *',
+              label: _mexicana ? 'CURP *' : 'CURP (opcional)',
               maxLength: 18,
               inputFormatters: mayus,
               textCapitalization: TextCapitalization.characters,
-              helper: _curpManual
-                  ? 'Capturada a mano. Toca el botón para calcularla otra vez.'
-                  : 'Se calcula con tus datos. Compárala con tu CURP oficial: el penúltimo carácter lo asigna RENAPO.',
+              helper: !_mexicana
+                  ? 'Opcional para extranjeros'
+                  : _curpManual
+                      ? 'Capturada a mano. Toca el botón para calcularla otra vez.'
+                      : 'Se calcula con tus datos. Compárala con tu CURP oficial: el penúltimo carácter lo asigna RENAPO.',
               onChanged: (_) {
                 if (!_curpManual) setState(() => _curpManual = true);
               },
-              suffix: _botonRecalcular(_curpManual, () => _curpManual = false),
-              validator: Validators.curp),
+              suffix: _mexicana ? _botonRecalcular(_curpManual, () => _curpManual = false) : null,
+              validator: _mexicana ? Validators.curp : Validators.curpOpcional),
           AppTextField(
               controller: c('rfc'), fieldKey: k('rfc'), focusNode: f('rfc'),
-              label: 'RFC *',
+              label: _mexicana ? 'RFC *' : 'RFC (opcional)',
               maxLength: 13,
               inputFormatters: mayus,
               textCapitalization: TextCapitalization.characters,
-              helper: _rfcManual
-                  ? 'Capturado a mano. Toca el botón para calcularlo otra vez.'
-                  : 'Se calcula con tus datos, incluida la homoclave del SAT.',
+              helper: !_mexicana
+                  ? 'Opcional para extranjeros'
+                  : _rfcManual
+                      ? 'Capturado a mano. Toca el botón para calcularlo otra vez.'
+                      : 'Se calcula con tus datos, incluida la homoclave del SAT.',
               onChanged: (_) {
                 if (!_rfcManual) setState(() => _rfcManual = true);
               },
-              suffix: _botonRecalcular(_rfcManual, () => _rfcManual = false),
-              validator: Validators.rfc),
+              suffix: _mexicana ? _botonRecalcular(_rfcManual, () => _rfcManual = false) : null,
+              validator: _mexicana ? Validators.rfc : Validators.rfcOpcional),
         ),
       ],
     );
   }
+
+  Widget _dropdownEntidad() => _dropdown(
+        campo: 'entidad',
+        label: 'Lugar de nacimiento *',
+        helper: 'Se usa para calcular tu CURP',
+        value: _entidad,
+        items: [
+          for (final e in IdentidadMx.entidades.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+        ],
+        onChanged: (v) => setState(() {
+          _entidad = v;
+          _recalcularClaves();
+        }),
+      );
+
+  Widget _dropdownEstadoCivil() => _dropdown(
+        campo: 'estadoCivil',
+        label: 'Estado civil *',
+        value: _estadoCivil,
+        items: CatalogosRegistro.estadosCiviles.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+        onChanged: (v) => setState(() => _estadoCivil = v),
+      );
 
   Widget _cargandoSufijo() => const Padding(
       padding: EdgeInsets.all(12),
@@ -642,18 +660,15 @@ class _RegistroScreenState extends State<RegistroScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SelectorConOtro(
-          controller: c('pais'), fieldKey: k('pais'), focusNode: f('pais'),
-          label: 'País *',
-          opciones: _paises,
-          hint: 'Escribe el país',
-          validator: (v) => Validators.texto(v, max: 50, campo: 'El país'),
-          onChanged: (_) => setState(() {
-            c('estado').clear();
-            c('municipio').clear();
-            c('colonia').clear();
-            _colonias = const [];
-          }),
+        // El domicilio siempre está en México (también para extranjeros que viven aquí): el país no se elige
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text.rich(
+            const TextSpan(text: 'País: ', children: [
+              TextSpan(text: UbicacionesRepository.mexico, style: TextStyle(fontWeight: FontWeight.w600)),
+            ]),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
         AppTextField(
           controller: c('codigoPostal'), fieldKey: k('codigoPostal'), focusNode: f('codigoPostal'),
@@ -661,7 +676,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
           keyboardType: TextInputType.number,
           maxLength: 5,
           inputFormatters: digitos,
-          helper: _esMexico ? 'Al escribirlo llenamos estado, municipio y colonias' : null,
+          helper: 'Al escribirlo llenamos estado, municipio y colonias',
           suffix: _buscandoCp ? _cargandoSufijo() : null,
           onChanged: _buscarCp,
           validator: Validators.postalCode,
@@ -784,8 +799,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
             InfoRow(
                 label: 'Nombre',
                 value: [_nombres, c('apellidoPaterno').text, c('apellidoMaterno').text].join(' ').trim()),
-            InfoRow(label: 'CURP', value: c('curp').text),
-            InfoRow(label: 'RFC', value: c('rfc').text),
+            InfoRow(label: 'CURP', value: c('curp').text.trim().isEmpty ? 'No aplica' : c('curp').text),
+            InfoRow(label: 'RFC', value: c('rfc').text.trim().isEmpty ? 'No aplica' : c('rfc').text),
             InfoRow(label: 'Correo', value: c('correo').text),
             InfoRow(label: 'Teléfono', value: c('telefonoMovil').text),
             InfoRow(

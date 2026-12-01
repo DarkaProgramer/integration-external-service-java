@@ -5,6 +5,7 @@ import 'package:hasani_pagos/core/config/soporte.dart';
 import 'package:hasani_pagos/core/network/api_exception.dart';
 import 'package:hasani_pagos/core/utils/comprobante_pdf.dart';
 import 'package:hasani_pagos/core/utils/correo_dominio.dart';
+import 'package:hasani_pagos/core/utils/extranjero.dart';
 import 'package:hasani_pagos/core/utils/identidad_mx.dart';
 import 'package:hasani_pagos/core/utils/upc.dart';
 import 'package:hasani_pagos/core/utils/validators.dart';
@@ -102,6 +103,39 @@ void main() {
         empresa: 'Hasani', ingresoMensual: r.valor, password: 'abc12345',
       ).toJson({'tipo': 'MOVIL'});
       expect(json['ingresoMensual'], 20000);
+    });
+  });
+
+  group('Personas extranjeras', () {
+    test('la nacionalidad se reconoce sin importar acentos ni mayúsculas', () {
+      expect(Extranjero.esNacionalidadMexicana(' mexicana '), isTrue);
+      expect(Extranjero.esNacionalidadMexicana('Mexicano'), isTrue);
+      expect(Extranjero.esNacionalidadMexicana('Estadounidense'), isFalse);
+      expect(Extranjero.esPaisMexico('MEXICO'), isTrue);
+    });
+
+    test('CURP/RFC opcionales para extranjeros (si se escriben, válidos); el CP sigue siendo de 5 dígitos', () {
+      expect(Validators.curpOpcional(''), isNull);
+      expect(Validators.rfcOpcional(null), isNull);
+      expect(Validators.curpOpcional('NOVALIDA'), 'CURP inválida (18 caracteres)');
+      expect(Validators.postalCode('44100'), isNull);
+      expect(Validators.postalCode('4410'), 'Deben ser 5 dígitos');
+    });
+
+    test('extranjero que vive en México: CP 44100 llena Jalisco/Guadalajara y no se envían CURP ni RFC', () async {
+      final info = await CodigosPostalesRepository().buscar('44100');
+      expect(info!.estado, 'Jalisco');
+      expect(info.municipio, 'Guadalajara');
+      final json = RegistroData(
+        nombre: 'John', apellidoPaterno: 'Smith', apellidoMaterno: 'Brown', fechaNacimiento: DateTime(1988, 3, 10),
+        curp: '', rfc: ' ', sexo: 'M', nacionalidad: 'Estadounidense', estadoCivil: 'Soltero',
+        correo: 'john@gmail.com', telefonoMovil: '3312345678', calle: 'Avenida Vallarta', numeroExterior: '100',
+        colonia: info.colonias.first, municipio: info.municipio, estado: info.estado, codigoPostal: '44100',
+        pais: 'México', ocupacion: 'Docente', empresa: 'Hasani', ingresoMensual: 20000, password: 'Segura123',
+      ).toJson({'tipo': 'MOVIL'});
+      expect(json.containsKey('curp'), isFalse);
+      expect(json.containsKey('rfc'), isFalse);
+      expect((json['domicilio'] as Map)['codigoPostal'], '44100');
     });
   });
 

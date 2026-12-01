@@ -26,6 +26,12 @@ const CON_LETRAS = /[A-Za-záéíóúÁÉÍÓÚñÑ]/;
 const vacio = (v) => v === undefined || v === null || String(v).trim() === '';
 const obligatorio = (campo) => (campo.startsWith('La ') ? `${campo} es obligatoria` : `${campo} es obligatorio`);
 
+// ───────── Personas extranjeras (mismas reglas que el backend, ReglasExtranjero) ─────────
+// El domicilio siempre está en México; con la nacionalidad solo cambia si la CURP y el RFC son obligatorios.
+const normalizar = (s) => String(s ?? '').trim().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export const esNacionalidadMexicana = (n) => ['mexicana', 'mexicano', 'mexico'].includes(normalizar(n));
+export const esPaisMexico = (p) => normalizar(p) === 'mexico';
+
 export const validadores = {
   requerido: (campo = 'Este campo') => (x) => (vacio(x) ? obligatorio(campo) : null),
   /** Lista desplegable sin elegir. */
@@ -63,6 +69,12 @@ export const validadores = {
     return PATRONES.telefono.test(String(x).trim()) ? null : 'Deben ser 10 dígitos';
   },
   codigoPostal: () => (x) => (vacio(x) ? obligatorio('El código postal') : PATRONES.cp.test(String(x).trim()) ? null : 'Deben ser 5 dígitos'),
+
+  /** CURP/RFC: obligatorios para nacionalidad mexicana; para extranjeros opcionales, pero si se escriben, válidos. */
+  curpSegunNacionalidad: () => (x, todo) => (!esNacionalidadMexicana(todo?.nacionalidad) && vacio(x) ? null : validadores.curp()(x)),
+  rfcSegunNacionalidad: () => (x, todo) => (!esNacionalidadMexicana(todo?.nacionalidad) && vacio(x) ? null : validadores.rfc()(x)),
+  /** Lugar de nacimiento: solo se pide (para calcular la CURP) a personas de nacionalidad mexicana. */
+  entidadSegunNacionalidad: () => (x, todo) => (esNacionalidadMexicana(todo?.nacionalidad) && vacio(x) ? 'Elige una opción' : null),
   /** Correo del registro: formato y dominio (sin internet). La consulta MX se hace aparte al avanzar. */
   correo: (revisarFormatoDominio) => (x) => {
     if (vacio(x)) return obligatorio('El correo');

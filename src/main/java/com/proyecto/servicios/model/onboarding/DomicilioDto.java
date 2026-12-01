@@ -5,8 +5,11 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
+/** Domicilio del cliente. Siempre está en México (también para personas extranjeras que viven aquí). */
 @Data
 public class DomicilioDto {
+
+    public static final String PAIS_MEXICO = "México";
 
     @NotBlank(message = "La calle es obligatoria")
     @Size(max = 100, message = "La calle no puede exceder los 100 caracteres")
@@ -35,7 +38,11 @@ public class DomicilioDto {
     @Pattern(regexp = "^\\d{5}$", message = "El código postal debe contener exactamente 5 dígitos")
     private String codigoPostal;
 
-    @NotBlank(message = "El país es obligatorio")
+    /** Opcional: si no se envía (o viene vacío) es "México". Se sigue aceptando si se envía. */
     @Size(max = 50, message = "El país no puede exceder los 50 caracteres")
-    private String pais;
+    private String pais = PAIS_MEXICO;
+
+    public void setPais(String pais) {
+        this.pais = pais == null || pais.isBlank() ? PAIS_MEXICO : pais.trim();
+    }
 }

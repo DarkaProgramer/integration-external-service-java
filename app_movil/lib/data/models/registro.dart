@@ -78,8 +78,9 @@ class RegistroData {
       'apellidoPaterno': apellidoPaterno.trim(),
       'apellidoMaterno': apellidoMaterno.trim(),
       'fechaNacimiento': fecha,
-      'curp': curp.trim().toUpperCase(),
-      'rfc': rfc.trim().toUpperCase(),
+      // Opcionales para personas extranjeras: si están vacíos no se envían
+      if (_opt(curp) != null) 'curp': curp.trim().toUpperCase(),
+      if (_opt(rfc) != null) 'rfc': rfc.trim().toUpperCase(),
       'sexo': sexo,
       'nacionalidad': nacionalidad.trim(),
       'estadoCivil': estadoCivil,

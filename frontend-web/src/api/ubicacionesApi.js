@@ -1,4 +1,5 @@
-import { PAISES, MEXICO } from '../data/paises';
+import { PAISES } from '../data/paises';
+import { esPaisMexico } from '../utils/validacion';
 
 // Catálogo de ubicaciones para el registro.
 // - México: 32 entidades y sus municipios/alcaldías (claves y nombres de INEGI tomados del catálogo de
@@ -19,7 +20,8 @@ async function cargarMexico() {
 
 export const ubicacionesApi = {
   paises: () => PAISES,
-  esMexico: (pais) => (pais ?? '').trim().toLowerCase() === MEXICO.toLowerCase(),
+  // "México", "mexico" o "MEXICO": igual que el backend
+  esMexico: (pais) => esPaisMexico(pais),
   /** [{ clave, nombre, municipios: [nombre] }] */
   estadosDeMexico: cargarMexico,
 };

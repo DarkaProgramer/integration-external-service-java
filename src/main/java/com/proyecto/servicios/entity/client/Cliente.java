@@ -42,10 +42,11 @@ public class Cliente {
     @Column(name = "fecha_nacimiento", nullable = false)
     private LocalDate fechaNacimiento;
 
-    @Column(nullable = false, unique = true, length = 18)
+    // Opcionales para personas extranjeras (null si no tienen). UNIQUE permite varios null en PostgreSQL, MySQL y H2.
+    @Column(unique = true, length = 18)
     private String curp;
 
-    @Column(nullable = false, unique = true, length = 13)
+    @Column(unique = true, length = 13)
     private String rfc;
 
     @Column(nullable = false, length = 20)

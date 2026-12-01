@@ -8,7 +8,16 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Data
+@IdentificacionSegunNacionalidad
 public class ClienteRegistroRequestDto {
+
+    public void setCurp(String curp) {
+        this.curp = ReglasExtranjero.claveONulo(curp);
+    }
+
+    public void setRfc(String rfc) {
+        this.rfc = ReglasExtranjero.claveONulo(rfc);
+    }
 
     // --- Datos Personales ---
     @NotBlank(message = "El nombre es obligatorio")
@@ -34,11 +43,11 @@ public class ClienteRegistroRequestDto {
     @Past(message = "La fecha de nacimiento debe ser una fecha pasada")
     private LocalDate fechaNacimiento;
 
-    @NotBlank(message = "La CURP es obligatoria")
+    // Obligatorios solo para nacionalidad mexicana (@IdentificacionSegunNacionalidad); si se envían, con formato válido.
+    // Un texto vacío se trata como "no enviado".
     @Pattern(regexp = ValidacionPatrones.CURP, message = "Formato de CURP inválido")
     private String curp;
 
-    @NotBlank(message = "El RFC es obligatorio")
     @Pattern(regexp = ValidacionPatrones.RFC, message = "Formato de RFC inválido")
     private String rfc;
 

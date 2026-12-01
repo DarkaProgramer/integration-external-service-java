@@ -10,10 +10,11 @@ import { ubicacionesApi } from '../api/ubicacionesApi';
 import { codigosPostalesApi } from '../api/codigosPostalesApi';
 import Button from '../components/Button';
 import Alert, { ErrorApi } from '../components/Alert';
-import { fechaMaximaNacimiento, validadores as r, validar } from '../utils/validacion';
+import { esNacionalidadMexicana, fechaMaximaNacimiento, validadores as r, validar } from '../utils/validacion';
 import { primerInvalido } from '../utils/validacionEnVivo';
 import { useValidacionEnVivo } from '../hooks/useValidacionEnVivo';
-import { ENTIDADES, calcularCurp, calcularRfc } from '../utils/identidadMx';
+import { ENTIDADES } from '../utils/identidadMx';
+import { LEYENDA_EXTRANJERO, armarSolicitud, conClaves, nombresDe } from '../utils/registro';
 import { revisarCorreo, revisarFormato, sugerir } from '../utils/correoDominio';
 import { EMPRESAS, ESTADOS_CIVILES, NACIONALIDADES, OCUPACIONES, RANGOS_INGRESO, rangoPorId } from '../data/catalogosRegistro';
 
@@ -34,11 +35,11 @@ const PASOS = [
       apellidoMaterno: [r.nombre('El apellido materno')],
       fechaNacimiento: [r.fechaNacimiento()],
       sexo: [r.opcion()],
-      entidad: [r.opcion()],
       nacionalidad: [r.texto({ max: 50, campo: 'La nacionalidad' })],
+      entidad: [r.entidadSegunNacionalidad()],
       estadoCivil: [r.opcion()],
-      curp: [r.curp()],
-      rfc: [r.rfc()],
+      curp: [r.curpSegunNacionalidad()],
+      rfc: [r.rfcSegunNacionalidad()],
     },
   },
   {
@@ -56,7 +57,6 @@ const PASOS = [
     icono: '🏠',
     campos: ['domicilio'],
     esquema: {
-      pais: [r.texto({ max: 50, campo: 'El país' })],
       codigoPostal: [r.codigoPostal()],
       estado: [r.texto({ max: 100, campo: 'El estado' })],
       municipio: [r.texto({ max: 100, campo: 'El municipio' })],
@@ -94,45 +94,12 @@ const INICIAL = {
   ocupacion: '', empresa: '', rango: '', password: '', password2: '',
 };
 
-const DOMICILIO = ['calle', 'numeroExterior', 'numeroInterior', 'colonia', 'municipio', 'estado', 'codigoPostal', 'pais'];
-const DATOS_CLAVES = new Set(['nombre', 'segundoNombre', 'apellidoPaterno', 'apellidoMaterno', 'fechaNacimiento', 'sexo', 'entidad']);
-const SOLO_DIGITOS = new Set(['telefonoMovil', 'telefonoAlternativo', 'codigoPostal']);
+const DATOS_CLAVES = new Set(['nombre', 'segundoNombre', 'apellidoPaterno', 'apellidoMaterno', 'fechaNacimiento', 'sexo', 'entidad', 'nacionalidad']);
+const SOLO_DIGITOS = new Set(['telefonoMovil', 'telefonoAlternativo']);
 
 /** Todas las reglas juntas: los errores se calculan en vivo y solo se muestran en los campos tocados. */
 const ESQUEMA_TOTAL = Object.assign({}, ...PASOS.map((p) => p.esquema));
 const validarTodo = (valores) => validar(valores, ESQUEMA_TOTAL);
-
-const nombresDe = (v) => `${v.nombre} ${v.segundoNombre}`.trim();
-
-/** Recalcula CURP y RFC (los que no se capturaron a mano), igual que la app móvil. */
-function conClaves(v, manual) {
-  if (!v.fechaNacimiento || v.nombre.trim().length < 2 || v.apellidoPaterno.trim().length < 2) return v;
-  const datos = { nombres: nombresDe(v), apellidoPaterno: v.apellidoPaterno, apellidoMaterno: v.apellidoMaterno, fechaNacimiento: v.fechaNacimiento };
-  const nuevo = { ...v };
-  if (!manual.rfc) {
-    const rfc = calcularRfc(datos);
-    if (rfc) nuevo.rfc = rfc;
-  }
-  if (!manual.curp && v.sexo && v.entidad) {
-    const curp = calcularCurp({ ...datos, sexo: v.sexo, entidad: v.entidad });
-    if (curp) nuevo.curp = curp;
-  }
-  return nuevo;
-}
-
-function armarSolicitud(v) {
-  const limpio = (x) => (typeof x === 'string' ? x.trim() : x);
-  const opcional = (x) => (limpio(x) ? limpio(x) : undefined);
-  const domicilio = Object.fromEntries(DOMICILIO.map((k) => [k, k === 'numeroInterior' ? opcional(v[k]) : limpio(v[k])]));
-  return {
-    nombre: limpio(v.nombre), segundoNombre: opcional(v.segundoNombre), apellidoPaterno: limpio(v.apellidoPaterno),
-    apellidoMaterno: limpio(v.apellidoMaterno), fechaNacimiento: v.fechaNacimiento, curp: limpio(v.curp).toUpperCase(),
-    rfc: limpio(v.rfc).toUpperCase(), sexo: v.sexo, nacionalidad: limpio(v.nacionalidad), estadoCivil: v.estadoCivil,
-    correo: limpio(v.correo), telefonoMovil: limpio(v.telefonoMovil), telefonoAlternativo: opcional(v.telefonoAlternativo),
-    domicilio, ocupacion: limpio(v.ocupacion), empresa: limpio(v.empresa), ingresoMensual: rangoPorId(v.rango)?.valor,
-    password: v.password,
-  };
-}
 
 export default function RegisterPage() {
   const { registro } = useAuth();
@@ -180,6 +147,7 @@ export default function RegisterPage() {
   }, [enfocar]);
 
   const esMexico = ubicacionesApi.esMexico(v.pais);
+  const mexicana = esNacionalidadMexicana(v.nacionalidad);
   const opcionesEstado = useMemo(() => (esMexico && estadosMx ? estadosMx.map((e) => e.nombre) : []), [esMexico, estadosMx]);
   const opcionesMunicipio = useMemo(
     () => (esMexico && estadosMx ? estadosMx.find((e) => e.nombre === v.estado)?.municipios ?? [] : []),
@@ -204,6 +172,7 @@ export default function RegisterPage() {
     const { name } = e.target;
     let { value } = e.target;
     if (SOLO_DIGITOS.has(name)) value = value.replace(/\D/g, '');
+    if (name === 'codigoPostal') value = value.replace(/\D/g, '').slice(0, 5);
     if (name === 'curp' || name === 'rfc') {
       value = value.toUpperCase();
       setManual((m) => ({ ...m, [name]: true }));
@@ -371,29 +340,32 @@ export default function RegisterPage() {
               as: 'select',
               children: (<><option value="">Selecciona…</option><option value="F">Femenino</option><option value="M">Masculino</option></>),
             })}
-            {campo('entidad', 'Lugar de nacimiento *', {
+            <SelectorConOtro label="Nacionalidad *" name="nacionalidad" value={v.nacionalidad} opciones={NACIONALIDADES}
+              onChange={cambiarValor} onBlur={(e) => salir(e.target.name)} error={errores.nacionalidad} placeholder="Escribe tu nacionalidad" maxLength={50} contador />
+            {mexicana && campo('entidad', 'Lugar de nacimiento *', {
               as: 'select',
               ayuda: 'Se usa para calcular tu CURP',
               children: (<><option value="">Selecciona…</option>{Object.entries(ENTIDADES).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</>),
             })}
-            <SelectorConOtro label="Nacionalidad *" name="nacionalidad" value={v.nacionalidad} opciones={NACIONALIDADES}
-              onChange={cambiarValor} onBlur={(e) => salir(e.target.name)} error={errores.nacionalidad} placeholder="Escribe tu nacionalidad" maxLength={50} contador />
             {campo('estadoCivil', 'Estado civil *', {
               as: 'select',
-              className: 'col-completa',
+              className: mexicana ? '' : 'col-completa',
               children: (<><option value="">Selecciona…</option>{ESTADOS_CIVILES.map((o) => <option key={o}>{o}</option>)}</>),
             })}
-            {campo('curp', 'CURP *', {
+            {!mexicana && <div className="col-completa"><Alert tipo="info">{LEYENDA_EXTRANJERO}</Alert></div>}
+            {campo('curp', mexicana ? 'CURP *' : 'CURP (opcional)', {
               maxLength: 18, autoComplete: 'off', spellCheck: false, placeholder: 'ABCD001122HDFRRN09',
-              ayuda: manual.curp
-                ? 'Capturada a mano. Usa el botón para calcularla otra vez.'
-                : 'Se calcula con tus datos. Compárala con tu CURP oficial: el penúltimo carácter lo asigna RENAPO.',
-              accesorio: botonCalcular('curp'),
+              ayuda: !mexicana ? 'Opcional para extranjeros'
+                : manual.curp
+                  ? 'Capturada a mano. Usa el botón para calcularla otra vez.'
+                  : 'Se calcula con tus datos. Compárala con tu CURP oficial: el penúltimo carácter lo asigna RENAPO.',
+              accesorio: mexicana ? botonCalcular('curp') : null,
             })}
-            {campo('rfc', 'RFC *', {
+            {campo('rfc', mexicana ? 'RFC *' : 'RFC (opcional)', {
               maxLength: 13, autoComplete: 'off', spellCheck: false, placeholder: 'ABCD001122XX0',
-              ayuda: manual.rfc ? 'Capturado a mano. Usa el botón para calcularlo otra vez.' : 'Se calcula con tus datos, incluida la homoclave del SAT.',
-              accesorio: botonCalcular('rfc'),
+              ayuda: !mexicana ? 'Opcional para extranjeros'
+                : manual.rfc ? 'Capturado a mano. Usa el botón para calcularlo otra vez.' : 'Se calcula con tus datos, incluida la homoclave del SAT.',
+              accesorio: mexicana ? botonCalcular('rfc') : null,
             })}
           </div>
         )}
@@ -417,11 +389,11 @@ export default function RegisterPage() {
         )}
         {paso === 2 && (
           <div className="rejilla-2">
-            <SelectorConOtro label="País *" name="pais" value={v.pais} opciones={ubicacionesApi.paises()} className="col-completa"
-              onChange={cambiarValor} onBlur={(e) => salir(e.target.name)} error={errores.pais} placeholder="Escribe el país" maxLength={50} autoComplete="country-name" />
+            {/* El domicilio siempre está en México (también para extranjeros que viven aquí) */}
+            <p className="col-completa pais-fijo texto-suave texto-chico">País: <strong>México</strong></p>
             {campo('codigoPostal', 'Código postal *', {
               inputMode: 'numeric', maxLength: 5, autoComplete: 'postal-code', className: 'col-completa',
-              ayuda: buscandoCp ? 'Buscando el código postal…' : esMexico ? 'Al escribirlo llenamos estado, municipio y colonias' : undefined,
+              ayuda: buscandoCp ? 'Buscando el código postal…' : 'Al escribirlo llenamos estado, municipio y colonias',
               accesorio: buscandoCp ? <Spinner chico /> : null,
             })}
             {avisoCp && <div className="col-completa"><Alert tipo="aviso">{avisoCp}</Alert></div>}
@@ -466,8 +438,8 @@ export default function RegisterPage() {
               <DetailList
                 filas={[
                   ['Nombre', [nombresDe(v), v.apellidoPaterno, v.apellidoMaterno].join(' ').trim()],
-                  ['CURP', v.curp],
-                  ['RFC', v.rfc],
+                  ['CURP', v.curp.trim() || 'No aplica'],
+                  ['RFC', v.rfc.trim() || 'No aplica'],
                   ['Correo', v.correo],
                   ['Teléfono', v.telefonoMovil],
                   ['Domicilio', `${v.calle} ${v.numeroExterior}, ${v.colonia}, CP ${v.codigoPostal}, ${v.municipio}, ${v.estado}`],
